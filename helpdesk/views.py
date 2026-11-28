@@ -1,12 +1,19 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from django.db.models import Q, Count
+from django.db import transaction
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_POST
 from django.utils import timezone
-from .forms import TicketCreateForm, TicketUpdateForm
-from .models import Notification, Ticket, TicketHistory, User, Category
+from django.views.decorators.http import require_POST
+
+from .forms import (
+    CreatorReviewForm,
+    ManagerAssignForm,
+    TechUpdateForm,
+    TicketCreateForm,
+)
+from .models import Category, Notification, Ticket, TicketHistory, User
 
 
 def _is_manager(user):
@@ -23,21 +30,14 @@ def _can_view_ticket(user, ticket):
     return ticket.created_by == user
 
 
-def _can_update_ticket(user, ticket):
-    """Kiểm tra quyền phân công hoặc cập nhật trạng thái xử lý."""
-    if _is_manager(user):
-        return True
-    return user.role == User.Role.TECH and ticket.assigned_to == user
-
-
 @login_required
 def ticket_list(request):
-    """Hiển thị danh sách yêu cầu theo đúng phạm vi quyền của từng vai trò."""
+    """Hiển thị danh sách yêu cầu theo phân quyền, hỗ trợ tìm kiếm và lọc."""
     tickets = Ticket.objects.select_related(
         'category', 'created_by', 'assigned_to'
     ).order_by('-created_at')
 
-    # Bước 1: Áp dụng bộ lọc phân quyền trước để không lộ phiếu ngoài phạm vi
+    # Áp dụng bộ lọc phân quyền trước để không lộ phiếu ngoài phạm vi
     user = request.user
     if not _is_manager(user):
         if user.role == User.Role.TECH:
@@ -45,24 +45,22 @@ def ticket_list(request):
         else:
             tickets = tickets.filter(created_by=user)
 
-    # Bước 2: Đọc các điều kiện tìm kiếm và lọc từ thanh địa chỉ URL (GET)
+    # Đọc các điều kiện tìm kiếm và lọc từ URL (GET)
     q = request.GET.get('q', '').strip()
     selected_status = request.GET.get('status', '')
     category_param = request.GET.get('category', '')
 
     if q:
-        # Tìm gần đúng theo Mã phiếu HOẶC Tiêu đề, không phân biệt hoa/thường
         tickets = tickets.filter(Q(code__icontains=q) | Q(title__icontains=q))
 
     if selected_status:
         tickets = tickets.filter(status=selected_status)
 
-    # Kiểm tra isdigit() trước khi ép sang int để tránh lỗi nếu URL bị gõ sai
-    selected_category = int(category_param) if category_param.isdigit() else None
-    if selected_category:
+    selected_category = None
+    if category_param.isdigit():
+        selected_category = int(category_param)
         tickets = tickets.filter(category_id=selected_category)
 
-    # Truyền lại giá trị đã chọn sang template để giữ nguyên trạng thái ô lọc
     context = {
         'tickets': tickets,
         'categories': Category.objects.all(),
@@ -73,23 +71,26 @@ def ticket_list(request):
     }
     return render(request, 'helpdesk/ticket_list.html', context)
 
+
 @login_required
 def ticket_create(request):
-    """Hiển thị form tạo yêu cầu (GET) và xử lý lưu yêu cầu mới (POST)."""
+    """Hiển thị form tạo yêu cầu (GET) và lưu yêu cầu + lịch sử trong cùng giao dịch (POST)."""
     if request.method == 'POST':
         form = TicketCreateForm(request.POST)
         if form.is_valid():
-            ticket = form.save(commit=False)
-            ticket.created_by = request.user
-            ticket.save()
+            # Đảm bảo lưu phiếu và lưu lịch sử khởi tạo cùng thành công hoặc cùng hủy
+            with transaction.atomic():
+                ticket = form.save(commit=False)
+                ticket.created_by = request.user
+                ticket.save()
 
-            TicketHistory.objects.create(
-                ticket=ticket,
-                actor=request.user,
-                action='Tạo yêu cầu mới',
-                from_status='',
-                to_status=ticket.status,
-            )
+                TicketHistory.objects.create(
+                    ticket=ticket,
+                    actor=request.user,
+                    action='Tạo yêu cầu mới',
+                    from_status='',
+                    to_status=ticket.status,
+                )
 
             messages.success(request, f'Đã tạo yêu cầu {ticket.code} thành công!')
             return redirect('ticket_list')
@@ -101,78 +102,232 @@ def ticket_create(request):
 
 @login_required
 def ticket_detail(request, pk):
-    """Xem chi tiết yêu cầu, kiểm tra phân quyền xem và cập nhật trạng thái."""
+    """Xem chi tiết yêu cầu và thực hiện đúng thao tác chuyển trạng thái theo từng vai trò."""
     ticket = get_object_or_404(
         Ticket.objects.select_related('category', 'created_by', 'assigned_to'),
         pk=pk,
     )
 
-    # Lớp bảo vệ 1: Chặn xem trộm phiếu không thuộc phạm vi quyền (trả về lỗi 403)
+    # Lớp bảo vệ 1: Chặn xem trộm phiếu ngoài phạm vi quyền
     if not _can_view_ticket(request.user, ticket):
         raise PermissionDenied('Bạn không có quyền xem yêu cầu này.')
 
-    can_update = _can_update_ticket(request.user, ticket)
     histories = ticket.histories.select_related('actor').order_by('-created_at')
+    is_closed = ticket.status == Ticket.Status.CLOSED
+
+    # Xác định quyền thao tác hợp lệ tại trạng thái hiện tại của phiếu
+    can_creator_review = (
+        ticket.status == Ticket.Status.RESOLVED
+        and ticket.created_by == request.user
+    )
+    can_tech_update = (
+        ticket.status in [Ticket.Status.ASSIGNED, Ticket.Status.IN_PROGRESS]
+        and request.user.role == User.Role.TECH
+        and ticket.assigned_to == request.user
+    )
+    can_manager_assign = (
+        ticket.status in [
+            Ticket.Status.NEW,
+            Ticket.Status.ASSIGNED,
+            Ticket.Status.IN_PROGRESS,
+        ]
+        and _is_manager(request.user)
+    )
+
+    review_form = None
+    tech_form = None
+    manager_form = None
 
     if request.method == 'POST':
-        # Lớp bảo vệ 2: Chặn gửi lệnh POST trái phép nếu không có quyền cập nhật
-        if not can_update:
-            raise PermissionDenied('Bạn không có quyền cập nhật yêu cầu này.')
+        # Yêu cầu đã đóng bị khóa cứng, không cho cập nhật thêm
+        if is_closed:
+            raise PermissionDenied('Yêu cầu đã đóng, không thể cập nhật thêm.')
 
-        old_status = ticket.status
-        old_assignee = ticket.assigned_to
+        # Luồng 1: Người gửi xác nhận đóng hoặc yêu cầu xử lý lại (khi phiếu Đã giải quyết)
+        if can_creator_review:
+            review_form = CreatorReviewForm(request.POST)
+            if review_form.is_valid():
+                decision = review_form.cleaned_data['decision']
+                reason = review_form.cleaned_data['reason'].strip()
+                old_status = ticket.status
 
-        form = TicketUpdateForm(request.POST, instance=ticket, user=request.user)
-        if form.is_valid():
-            updated_ticket = form.save()
+                with transaction.atomic():
+                    if decision == CreatorReviewForm.DECISION_CLOSE:
+                        ticket.status = Ticket.Status.CLOSED
+                        action_text = 'Người gửi xác nhận đóng yêu cầu'
+                        notif_msg = f'Người gửi đã xác nhận đóng yêu cầu {ticket.code}.'
+                        success_msg = f'Đã xác nhận hoàn thành và đóng yêu cầu {ticket.code}.'
+                    else:
+                        ticket.status = Ticket.Status.IN_PROGRESS
+                        action_text = 'Người gửi yêu cầu xử lý lại'
+                        notif_msg = (
+                            f'Yêu cầu {ticket.code} cần xử lý lại. Lý do: {reason}'
+                        )
+                        success_msg = f'Đã gửi yêu cầu xử lý lại cho phiếu {ticket.code}.'
 
-            if old_status != updated_ticket.status or old_assignee != updated_ticket.assigned_to:
-                action_text = (
-                    'Cập nhật trạng thái'
-                    if old_status != updated_ticket.status
-                    else 'Cập nhật phân công'
-                )
-                TicketHistory.objects.create(
-                    ticket=updated_ticket,
-                    actor=request.user,
-                    action=action_text,
-                    from_status=old_status,
-                    to_status=updated_ticket.status,
-                    note=updated_ticket.resolution_note,
-                )
+                    ticket.save(update_fields=['status'])
 
-            if updated_ticket.assigned_to and old_assignee != updated_ticket.assigned_to:
-                Notification.objects.create(
-                    recipient=updated_ticket.assigned_to,
-                    ticket=updated_ticket,
-                    message=f'Bạn vừa được phân công xử lý yêu cầu {updated_ticket.code}',
-                )
+                    TicketHistory.objects.create(
+                        ticket=ticket,
+                        actor=request.user,
+                        action=action_text,
+                        from_status=old_status,
+                        to_status=ticket.status,
+                        note=reason,
+                    )
 
-            # Thông báo cho người gửi phiếu biết khi trạng thái xử lý thay đổi
-            if old_status != updated_ticket.status and updated_ticket.created_by != request.user:
-                Notification.objects.create(
-                    recipient=updated_ticket.created_by,
-                    ticket=updated_ticket,
-                    message=(
-                        f'Yêu cầu {updated_ticket.code} đã chuyển sang trạng thái '
-                        f'"{updated_ticket.get_status_display()}"'),
-                )
+                    if ticket.assigned_to and ticket.assigned_to != request.user:
+                        Notification.objects.create(
+                            recipient=ticket.assigned_to,
+                            ticket=ticket,
+                            message=notif_msg,
+                        )
 
-            messages.success(request, f'Đã cập nhật yêu cầu {updated_ticket.code}!')
-            return redirect('ticket_detail', pk=ticket.pk)
+                messages.success(request, success_msg)
+                return redirect('ticket_detail', pk=ticket.pk)
+
+        # Luồng 2: Kỹ thuật viên được giao bắt đầu xử lý hoặc ghi kết quả Đã giải quyết
+        elif can_tech_update:
+            old_status = ticket.status
+            old_note = ticket.resolution_note
+            tech_form = TechUpdateForm(request.POST, instance=ticket)
+
+            if tech_form.is_valid():
+                with transaction.atomic():
+                    updated_ticket = tech_form.save()
+
+                    if (
+                        old_status != updated_ticket.status
+                        or old_note != updated_ticket.resolution_note
+                    ):
+                        if (
+                            old_status == Ticket.Status.ASSIGNED
+                            and updated_ticket.status == Ticket.Status.IN_PROGRESS
+                        ):
+                            action_text = 'Kỹ thuật viên bắt đầu xử lý'
+                        elif updated_ticket.status == Ticket.Status.RESOLVED:
+                            action_text = 'Kỹ thuật viên đã giải quyết yêu cầu'
+                        else:
+                            action_text = 'Cập nhật tiến độ xử lý'
+
+                        TicketHistory.objects.create(
+                            ticket=updated_ticket,
+                            actor=request.user,
+                            action=action_text,
+                            from_status=old_status,
+                            to_status=updated_ticket.status,
+                            note=updated_ticket.resolution_note,
+                        )
+
+                    if (
+                        old_status != updated_ticket.status
+                        and updated_ticket.created_by != request.user
+                    ):
+                        if updated_ticket.status == Ticket.Status.RESOLVED:
+                            msg = (
+                                f'Yêu cầu {updated_ticket.code} đã được giải quyết. '
+                                'Vui lòng kiểm tra và xác nhận.'
+                            )
+                        else:
+                            msg = (
+                                f'Yêu cầu {updated_ticket.code} đã chuyển sang trạng thái '
+                                f'"{updated_ticket.get_status_display()}".'
+                            )
+                        Notification.objects.create(
+                            recipient=updated_ticket.created_by,
+                            ticket=updated_ticket,
+                            message=msg,
+                        )
+
+                messages.success(request, f'Đã cập nhật tiến độ yêu cầu {updated_ticket.code}!')
+                return redirect('ticket_detail', pk=ticket.pk)
+
+        # Luồng 3: Quản lý phân công kỹ thuật viên và đặt hạn xử lý
+        elif can_manager_assign:
+            old_status = ticket.status
+            old_assignee = ticket.assigned_to
+            old_due_date = ticket.due_date
+            manager_form = ManagerAssignForm(request.POST, instance=ticket)
+
+            if manager_form.is_valid():
+                with transaction.atomic():
+                    updated_ticket = manager_form.save()
+
+                    has_changes = (
+                        old_status != updated_ticket.status
+                        or old_assignee != updated_ticket.assigned_to
+                        or old_due_date != updated_ticket.due_date
+                    )
+                    if has_changes:
+                        if old_status == Ticket.Status.NEW:
+                            action_text = 'Quản lý phân công xử lý'
+                        else:
+                            action_text = 'Quản lý cập nhật phân công / hạn xử lý'
+
+                        note_text = f'Giao cho: {updated_ticket.assigned_to.username}'
+                        if updated_ticket.due_date:
+                            due_str = updated_ticket.due_date.strftime('%d/%m/%Y')
+                            note_text = f'{note_text} | Hạn xử lý: {due_str}'
+
+                        TicketHistory.objects.create(
+                            ticket=updated_ticket,
+                            actor=request.user,
+                            action=action_text,
+                            from_status=old_status,
+                            to_status=updated_ticket.status,
+                            note=note_text,
+                        )
+
+                    if (
+                        updated_ticket.assigned_to
+                        and old_assignee != updated_ticket.assigned_to
+                    ):
+                        Notification.objects.create(
+                            recipient=updated_ticket.assigned_to,
+                            ticket=updated_ticket,
+                            message=(
+                                f'Bạn vừa được phân công xử lý yêu cầu '
+                                f'{updated_ticket.code}.'
+                            ),
+                        )
+
+                    if (
+                        old_status != updated_ticket.status
+                        and updated_ticket.created_by != request.user
+                    ):
+                        Notification.objects.create(
+                            recipient=updated_ticket.created_by,
+                            ticket=updated_ticket,
+                            message=(
+                                f'Yêu cầu {updated_ticket.code} đã được phân công cho '
+                                f'{updated_ticket.assigned_to.username}.'
+                            ),
+                        )
+
+                messages.success(request, f'Đã lưu phân công yêu cầu {updated_ticket.code}!')
+                return redirect('ticket_detail', pk=ticket.pk)
+
+        else:
+            raise PermissionDenied('Bạn không có quyền cập nhật yêu cầu ở trạng thái này.')
+
     else:
-        form = TicketUpdateForm(instance=ticket, user=request.user) if can_update else None
+        if can_creator_review:
+            review_form = CreatorReviewForm()
+        elif can_tech_update:
+            tech_form = TechUpdateForm(instance=ticket)
+        elif can_manager_assign:
+            manager_form = ManagerAssignForm(instance=ticket)
 
-    return render(
-        request,
-        'helpdesk/ticket_detail.html',
-        {
-            'ticket': ticket,
-            'form': form,
-            'histories': histories,
-            'can_update': can_update,
-        },
-    )
+    context = {
+        'ticket': ticket,
+        'histories': histories,
+        'is_closed': is_closed,
+        'review_form': review_form,
+        'tech_form': tech_form,
+        'manager_form': manager_form,
+    }
+    return render(request, 'helpdesk/ticket_detail.html', context)
+
 
 @login_required
 def notification_list(request):
@@ -192,7 +347,6 @@ def notification_list(request):
 @login_required
 def notification_read(request, pk):
     """Đánh dấu 1 thông báo là đã đọc rồi chuyển thẳng sang trang chi tiết yêu cầu."""
-    # Ràng buộc recipient=request.user để ngăn đọc lén thông báo của người khác
     notification = get_object_or_404(
         Notification,
         pk=pk,
@@ -209,7 +363,6 @@ def notification_read(request, pk):
 @require_POST
 def notification_mark_all_read(request):
     """Đánh dấu toàn bộ thông báo chưa đọc của người dùng hiện tại thành đã đọc."""
-    # Dùng .update() để cập nhật hàng loạt trong 1 câu SQL duy nhất
     Notification.objects.filter(
         recipient=request.user,
         is_read=False,
@@ -218,14 +371,13 @@ def notification_mark_all_read(request):
     messages.success(request, 'Đã đánh dấu tất cả thông báo là đã đọc.')
     return redirect('notification_list')
 
+
 @login_required
 def dashboard(request):
     """Trang thống kê tổng quan hệ thống (chỉ dành cho Quản lý / Superuser)."""
-    # Lớp bảo vệ Backend: chặn Nhân viên và Kỹ thuật viên gõ thẳng URL /dashboard/
     if not _is_manager(request.user):
         raise PermissionDenied('Chỉ Quản lý mới có quyền xem trang thống kê.')
 
-    # 1. Tính 4 chỉ số tổng quan (KPI) trong đúng 1 câu truy vấn SQL
     stats = Ticket.objects.aggregate(
         total=Count('id'),
         new=Count('id', filter=Q(status=Ticket.Status.NEW)),
@@ -239,12 +391,10 @@ def dashboard(request):
         ),
     )
 
-    # 2. Đếm số lượng yêu cầu theo từng Danh mục (dùng related_name='tickets')
     by_category = Category.objects.annotate(
         ticket_count=Count('tickets')
     ).order_by('-ticket_count')
 
-    # 3. Thống kê khối lượng công việc theo từng Kỹ thuật viên / Quản lý
     by_tech = (
         User.objects.filter(role__in=[User.Role.TECH, User.Role.MANAGER])
         .annotate(
@@ -271,7 +421,6 @@ def dashboard(request):
         .order_by('-open_assigned', '-total_assigned')
     )
 
-    # 4. Lọc các phiếu quá hạn (hạn xử lý < hôm nay và chưa Giải quyết / Đóng)
     today = timezone.localdate()
     overdue_tickets = (
         Ticket.objects.select_related('category', 'assigned_to')

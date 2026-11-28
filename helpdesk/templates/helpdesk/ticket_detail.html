@@ -12,7 +12,7 @@
 </div>
 
 <div class="row g-4">
-    <!-- Cột trái: Thông tin chi tiết và Lịch sử xử lý -->
+    <!-- Cột trái: Thông tin chi tiết, Kết quả xử lý và Lịch sử -->
     <div class="col-md-7">
         <div class="card shadow-sm mb-4">
             <div class="card-header bg-white fw-semibold">Thông tin yêu cầu</div>
@@ -24,7 +24,14 @@
                 <p><strong>Thời gian tạo:</strong> {{ ticket.created_at|date:"d/m/Y H:i" }}</p>
                 <hr>
                 <p class="fw-semibold mb-1">Mô tả sự cố:</p>
-                <div class="bg-light p-3 rounded">{{ ticket.description|linebreaks }}</div>
+                <div class="bg-light p-3 rounded mb-3">{{ ticket.description|linebreaks }}</div>
+
+                {% if ticket.resolution_note %}
+                <p class="fw-semibold mb-1">Kết quả xử lý từ kỹ thuật viên:</p>
+                <div class="bg-success-subtle border border-success-subtle p-3 rounded">
+                    {{ ticket.resolution_note|linebreaks }}
+                </div>
+                {% endif %}
             </div>
         </div>
 
@@ -56,32 +63,96 @@
         </div>
     </div>
 
-    <!-- Cột phải: Form cập nhật xử lý (chỉ hiện khi có quyền) -->
+    <!-- Cột phải: Khung thao tác hiển thị đúng theo vai trò và trạng thái -->
     <div class="col-md-5">
         <div class="card shadow-sm">
-            <div class="card-header bg-white fw-semibold">Cập nhật xử lý</div>
+            <div class="card-header bg-white fw-semibold">Thao tác xử lý</div>
             <div class="card-body">
-                {% if can_update %}
-                <form method="post">
-                    {% csrf_token %}
-                    {% for field in form %}
-                    <div class="mb-3">
-                        <label for="{{ field.id_for_label }}" class="form-label fw-semibold">
-                            {{ field.label }}
-                        </label>
-                        {{ field }}
-                        {% if field.errors %}
-                        <div class="text-danger small mt-1">{{ field.errors|striptags }}</div>
-                        {% endif %}
+                {% if is_closed %}
+                    <div class="alert alert-secondary mb-0 small">
+                        Yêu cầu này đã <strong>Đóng</strong> và không thể cập nhật thêm.
                     </div>
-                    {% endfor %}
-                    <button type="submit" class="btn btn-primary w-100">Lưu cập nhật</button>
-                </form>
+
+                {% elif review_form %}
+                    <!-- Dành cho Người gửi xác nhận khi yêu cầu đã được giải quyết -->
+                    <p class="small text-muted">
+                        Kỹ thuật viên đã báo hoàn thành yêu cầu này. Vui lòng kiểm tra kết quả và xác nhận:
+                    </p>
+                    <form method="post">
+                        {% csrf_token %}
+                        <div class="mb-3">
+                            <label for="{{ review_form.reason.id_for_label }}" class="form-label fw-semibold">
+                                {{ review_form.reason.label }}
+                            </label>
+                            {{ review_form.reason }}
+                            {% if review_form.reason.errors %}
+                                <div class="text-danger small mt-1">
+                                    {{ review_form.reason.errors|striptags }}
+                                </div>
+                            {% endif %}
+                        </div>
+
+                        <div class="d-grid gap-2">
+                            <button type="submit" name="decision" value="close" class="btn btn-success">
+                                Xác nhận hoàn thành (Đóng yêu cầu)
+                            </button>
+                            <button type="submit" name="decision" value="reopen" class="btn btn-outline-danger">
+                                Yêu cầu xử lý lại
+                            </button>
+                        </div>
+                    </form>
+
+                {% elif tech_form %}
+                    <!-- Dành cho Kỹ thuật viên được giao -->
+                    <form method="post" novalidate>
+                        {% csrf_token %}
+                        {% for field in tech_form %}
+                        <div class="mb-3">
+                            <label for="{{ field.id_for_label }}" class="form-label fw-semibold">
+                                {{ field.label }}
+                            </label>
+                            {{ field }}
+                            {% if field.errors %}
+                                <div class="text-danger small mt-1">{{ field.errors|striptags }}</div>
+                            {% endif %}
+                        </div>
+                        {% endfor %}
+                        <button type="submit" class="btn btn-primary w-100">Cập nhật tiến độ</button>
+                    </form>
+
+                {% elif manager_form %}
+                    <!-- Dành cho Quản lý phân công và đặt hạn -->
+                    <form method="post" novalidate>
+                        {% csrf_token %}
+                        {% for field in manager_form %}
+                        <div class="mb-3">
+                            <label for="{{ field.id_for_label }}" class="form-label fw-semibold">
+                                {{ field.label }}
+                                {% if field.field.required %}
+                                    <span class="text-danger">*</span>
+                                {% endif %}
+                            </label>
+                            {{ field }}
+                            {% if field.errors %}
+                                <div class="text-danger small mt-1">{{ field.errors|striptags }}</div>
+                            {% endif %}
+                        </div>
+                        {% endfor %}
+                        <button type="submit" class="btn btn-primary w-100">Lưu phân công</button>
+                    </form>
+
                 {% else %}
-                <p class="text-muted mb-0 small">
-                    Bạn đang xem ở chế độ theo dõi. Chỉ <strong>Quản lý</strong> hoặc
-                    <strong>Kỹ thuật viên được phân công</strong> mới có quyền cập nhật trạng thái.
-                </p>
+                    {% if ticket.status == 'RESOLVED' %}
+                        <p class="text-muted mb-0 small">
+                            Yêu cầu đã được giải quyết, hiện đang chờ <strong>Người gửi</strong>
+                            xác nhận hoàn thành hoặc đề nghị xử lý lại.
+                        </p>
+                    {% else %}
+                        <p class="text-muted mb-0 small">
+                            Bạn đang xem ở chế độ theo dõi. Chỉ vai trò phụ trách ở bước hiện tại
+                            mới có quyền thao tác cập nhật.
+                        </p>
+                    {% endif %}
                 {% endif %}
             </div>
         </div>

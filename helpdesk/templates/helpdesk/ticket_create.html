@@ -1,6 +1,6 @@
 {% extends 'helpdesk/base.html' %}
 
-{% block title %}Tạo yêu cầu mới - IT Helpdesk{% endblock %}
+{% block title %}Tạo yêu cầu hỗ trợ - IT Helpdesk{% endblock %}
 
 {% block content %}
 <div class="row justify-content-center">
@@ -10,7 +10,18 @@
                 <h4 class="mb-0">Tạo yêu cầu hỗ trợ mới</h4>
             </div>
             <div class="card-body">
-                <!-- novalidate để hiển thị thông báo lỗi tiếng Việt từ phía Django -->
+                <!-- Hiển thị Người gửi ở chế độ chỉ đọc (lấy trực tiếp từ tài khoản đăng nhập) -->
+                <div class="mb-3">
+                    <label class="form-label fw-semibold">Người gửi</label>
+                    <input
+                        type="text"
+                        class="form-control bg-light"
+                        value="{{ request.user.get_full_name|default:request.user.username }} ({{ request.user.get_role_display }})"
+                        readonly
+                    >
+                </div>
+
+                <!-- novalidate giúp kiểm thử thông báo lỗi chi tiết từ Backend (AC02) -->
                 <form method="post" novalidate>
                     {% csrf_token %}
 
@@ -18,19 +29,20 @@
                     <div class="mb-3">
                         <label for="{{ field.id_for_label }}" class="form-label fw-semibold">
                             {{ field.label }}
+                            {% if field.field.required %}
+                                <span class="text-danger">*</span>
+                            {% endif %}
                         </label>
                         {{ field }}
                         {% if field.errors %}
-                        <div class="text-danger small mt-1">
-                            {{ field.errors|striptags }}
-                        </div>
+                            <div class="text-danger small mt-1">{{ field.errors|striptags }}</div>
                         {% endif %}
                     </div>
                     {% endfor %}
 
                     <div class="d-flex gap-2">
                         <button type="submit" class="btn btn-primary">Gửi yêu cầu</button>
-                        <a href="{% url 'ticket_list' %}" class="btn btn-outline-secondary">Hủy</a>
+                        <a href="{% url 'ticket_list' %}" class="btn btn-outline-secondary">Quay lại</a>
                     </div>
                 </form>
             </div>
