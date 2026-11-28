@@ -1,31 +1,35 @@
-# Hệ thống Quản lý Yêu cầu Hỗ trợ Kỹ thuật (IT Helpdesk)
+# Hệ thống Tiếp nhận và Xử lý Yêu cầu Hỗ trợ Kỹ thuật (IT Helpdesk)
 
-Ứng dụng web quản lý tiếp nhận, phân công và theo dõi xử lý sự cố CNTT nội bộ, xây dựng bằng **Django**, **SQLite** và **Bootstrap 5**.
+Ứng dụng web quản lý tập trung quy trình tiếp nhận, phân công, theo dõi xử lý sự cố CNTT nội bộ cho doanh nghiệp, xây dựng bằng **Python / Django**, **SQLite** và **Bootstrap 5**.
 
-## Tính năng chính
-- **Quản lý yêu cầu (Ticket):** Tạo phiếu tự động sinh mã (`HD-001`), xem chi tiết, kiểm soát luồng chuyển trạng thái hợp lệ (`Mới tạo → Đã phân công → Đang xử lý → Đã giải quyết → Đã đóng`).
-- **Phân quyền 3 vai trò (RBAC):**
-  - **Nhân viên (`EMPLOYEE`):** Gửi yêu cầu và theo dõi các phiếu của chính mình.
-  - **Kỹ thuật viên (`TECH`):** Xem và cập nhật tiến độ xử lý các phiếu được giao.
-  - **Quản lý (`MANAGER` / Superuser):** Xem toàn bộ phiếu, phân công kỹ thuật viên, đặt hạn xử lý và truy cập Dashboard thống kê.
-- **Lưu vết & Thông báo:** Tự động ghi nhật ký (`TicketHistory`) mọi lần thay đổi trạng thái và gửi thông báo trong ứng dụng (`Notification`) kèm bộ đếm chưa đọc trên thanh điều hướng.
-- **Tìm kiếm, Lọc & Dashboard:** Tìm kiếm theo mã/tiêu đề, lọc theo trạng thái/danh mục; trang thống kê KPI theo danh mục, khối lượng công việc kỹ thuật viên và cảnh báo phiếu quá hạn.
+## 1. Tính năng cốt lõi
+- **Quy trình xử lý khép kín theo 5 trạng thái:** `Mới tạo → Đã phân công → Đang xử lý → Đã giải quyết → Đã đóng` (hỗ trợ người gửi **Yêu cầu xử lý lại kèm lý do** quay về `Đang xử lý`, khóa cứng phiếu `Đã đóng`).
+- **Phân quyền 3 vai trò (RBAC) ở cả giao diện và Backend:**
+  - **Nhân viên (`EMPLOYEE`):** Gửi yêu cầu (tự động sinh mã `HD-xxx`), theo dõi phiếu của mình, xác nhận đóng hoặc yêu cầu xử lý lại khi phiếu `Đã giải quyết`.
+  - **Kỹ thuật viên (`TECH`):** Xem và cập nhật tiến độ, kết quả xử lý cho các phiếu được giao.
+  - **Quản lý (`MANAGER` / Superuser):** Xem toàn bộ yêu cầu, phân công kỹ thuật viên đang hoạt động, đặt hạn xử lý và truy cập trang Thống kê.
+- **Toàn vẹn dữ liệu & Truy vết:** Bọc giao dịch bằng `transaction.atomic()`, tự động ghi `TicketHistory` và gửi thông báo trong ứng dụng (`Notification`) kèm bộ đếm chưa đọc trên thanh điều hướng.
+- **Tìm kiếm, Lọc & Dashboard:** Tìm theo mã/tiêu đề, lọc trạng thái/danh mục; trang Dashboard thống kê đủ 5 trạng thái riêng lẻ, lọc theo khoảng thời gian, thống kê theo danh mục/kỹ thuật viên và cảnh báo phiếu quá hạn.
+- **Bảo mật & Vận hành:** Tách khóa bí mật qua `.env` (kèm `.env.example`), ghi nhật ký lỗi hệ thống vào `logs/error.log`.
 
-## Hướng dẫn cài đặt và chạy dự án
+## 2. Hướng dẫn cài đặt và chạy demo (Windows PowerShell)
 
 ```powershell
-# 1. Tạo và kích hoạt môi trường ảo (Windows PowerShell)
+# 1. Tạo và kích hoạt môi trường ảo
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 
-# 2. Cài đặt thư viện cần thiết
+# 2. Cài đặt thư viện phụ thuộc
 pip install -r requirements.txt
 
-# 3. Khởi tạo cơ sở dữ liệu
+# 3. Tạo file cấu hình môi trường từ file mẫu
+Copy-Item .env.example .env
+
+# 4. Khởi tạo cơ sở dữ liệu
 python manage.py migrate
 
-# 4. Tạo tài khoản Quản trị viên (Superuser)
-python manage.py createsuperuser
+# 5. Khởi tạo dữ liệu mẫu chuẩn (5 tài khoản + 10 phiếu mẫu 3-2-2-2-1)
+python manage.py seed_demo --reset
 
-# 5. Chạy máy chủ phát triển
+# 6. Chạy máy chủ cục bộ
 python manage.py runserver

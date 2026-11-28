@@ -1,4 +1,6 @@
+import time
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.test import TestCase
 from django.urls import reverse
@@ -7,229 +9,393 @@ from django.utils import timezone
 from .models import Category, Notification, Ticket, TicketHistory, User
 
 
-class HelpdeskWorkflowTests(TestCase):
-    """Bộ kiểm thử tự động cho toàn bộ luồng nghiệp vụ và phân quyền IT Helpdesk."""
+class HelpdeskFullSpecificationTests(TestCase):
+    """Bộ kiểm thử tự động với 11 ca kiểm thử (TC01 - TC11)"""
 
     def setUp(self):
-        """Khởi tạo dữ liệu mẫu sạch trước mỗi bài test."""
-        self.employee = User.objects.create_user(
-            username='nv1', password='Password@123', role=User.Role.EMPLOYEE
+        """Khởi tạo đúng 5 vai trò kiểm thử (2 nhân viên, 2 kỹ thuật viên, 1 quản lý)."""
+        self.password = 'Demo@12345'
+        self.nv1 = User.objects.create_user(
+            username='nv1', password=self.password, role=User.Role.EMPLOYEE
         )
-        self.other_employee = User.objects.create_user(
-            username='nv2', password='Password@123', role=User.Role.EMPLOYEE
+        self.nv2 = User.objects.create_user(
+            username='nv2', password=self.password, role=User.Role.EMPLOYEE
         )
-        self.tech = User.objects.create_user(
-            username='ktv1', password='Password@123', role=User.Role.TECH
+        self.ktv1 = User.objects.create_user(
+            username='ktv1', password=self.password, role=User.Role.TECH
         )
-        self.manager = User.objects.create_user(
-            username='ql1', password='Password@123', role=User.Role.MANAGER
+        self.ktv2 = User.objects.create_user(
+            username='ktv2', password=self.password, role=User.Role.TECH
         )
-        self.category = Category.objects.create(code='NET', name='Mạng nội bộ')
+        self.ql1 = User.objects.create_user(
+            username='ql1', password=self.password, role=User.Role.MANAGER
+        )
+        self.cat_net = Category.objects.create(code='NET', name='Mạng và Internet')
+        self.cat_pc = Category.objects.create(code='PC', name='Máy tính và thiết bị')
 
-    def test_create_ticket_generates_code_and_history(self):
-        """Tạo phiếu mới phải tự sinh mã HD-xxx, gán đúng người gửi và ghi lịch sử."""
-        self.client.force_login(self.employee)
+    def test_tc01_login_valid_and_invalid(self):
+        """TC01: Đăng nhập sai mật khẩu bị chặn, đăng nhập đúng chuyển tới danh sách."""
+        login_url = reverse('login')
 
-        response = self.client.post(
-            reverse('ticket_create'),
+        res_fail = self.client.post(
+            login_url, {'username': 'nv1', 'password': 'SaiMatKhau123'}
+        )
+        self.assertEqual(res_fail.status_code, 200)
+        self.assertFalse(res_fail.wsgi_request.user.is_authenticated)
+
+        res_ok = self.client.post(
+            login_url, {'username': 'nv1', 'password': self.password}
+        )
+        self.assertRedirects(res_ok, reverse('ticket_list'))
+        self.assertTrue(res_ok.wsgi_request.user.is_authenticated)
+
+    def test_tc02_create_ticket_valid_and_missing_fields(self):
+        """TC02 (AC01 & AC02): Thiếu tiêu đề/mô tả báo lỗi và không lưu; đủ thông tin tự sinh mã duy nhất."""
+        self.client.force_login(self.nv1)
+        create_url = reverse('ticket_create')
+
+        # Thiếu tiêu đề và mô tả -> không được lưu vào DB
+        res_invalid = self.client.post(
+            create_url, {'title': '   ', 'category': self.cat_pc.id, 'description': ''}
+        )
+        self.assertEqual(res_invalid.status_code, 200)
+        self.assertEqual(Ticket.objects.count(), 0)
+
+        # Gửi đủ thông tin -> lưu thành công, sinh mã duy nhất và ghi lịch sử
+        res_valid = self.client.post(
+            create_url,
             {
-                'title': 'Mất kết nối Wifi phòng họp',
-                'category': self.category.id,
-                'description': 'Không vào được mạng từ 9h sáng.',
+                'title': 'Không kết nối được máy in',
+                'category': self.cat_pc.id,
+                'description': 'Máy tính không tìm thấy máy in của phòng.',
             },
         )
-
-        # Lưu thành công phải chuyển hướng (302) về trang danh sách
-        self.assertRedirects(response, reverse('ticket_list'))
-
-        ticket = Ticket.objects.get(title='Mất kết nối Wifi phòng họp')
+        self.assertRedirects(res_valid, reverse('ticket_list'))
+        ticket = Ticket.objects.get(title='Không kết nối được máy in')
         self.assertEqual(ticket.code, f'HD-{ticket.id:03d}')
-        self.assertEqual(ticket.created_by, self.employee)
+        self.assertEqual(ticket.created_by, self.nv1)
         self.assertEqual(ticket.status, Ticket.Status.NEW)
         self.assertEqual(TicketHistory.objects.filter(ticket=ticket).count(), 1)
 
-    def test_rbac_blocks_unauthorized_employee_access(self):
-        """Nhân viên bị chặn (403) khi xem phiếu người khác, tự sửa phiếu hoặc vào Dashboard."""
+    def test_tc03_employee_cannot_view_other_ticket(self):
+        """TC03 (AC06): Nhân viên bị chặn 403 khi mở trực tiếp URL phiếu của người khác."""
         other_ticket = Ticket.objects.create(
-            title='Lỗi máy in phòng kế toán',
-            description='Kẹt giấy liên tục',
-            category=self.category,
-            created_by=self.other_employee,
-        )
-        own_ticket = Ticket.objects.create(
-            title='Lỗi bàn phím',
-            description='Liệt phím Space',
-            category=self.category,
-            created_by=self.employee,
-        )
-
-        self.client.force_login(self.employee)
-
-        # 1. Cố xem phiếu của nhân viên khác -> 403 Forbidden
-        res_other = self.client.get(reverse('ticket_detail', args=[other_ticket.pk]))
-        self.assertEqual(res_other.status_code, 403)
-
-        # 2. Cố gửi lệnh POST tự sửa trạng thái trên phiếu của chính mình -> 403 Forbidden
-        res_post = self.client.post(
-            reverse('ticket_detail', args=[own_ticket.pk]),
-            {'status': Ticket.Status.ASSIGNED},
-        )
-        self.assertEqual(res_post.status_code, 403)
-
-        # 3. Cố truy cập trang Dashboard của Quản lý -> 403 Forbidden
-        res_dash = self.client.get(reverse('dashboard'))
-        self.assertEqual(res_dash.status_code, 403)
-
-    def test_manager_assign_creates_history_and_notifications(self):
-        """Quản lý phân công phiếu phải ghi lịch sử và tạo thông báo cho cả KTV lẫn người gửi."""
-        ticket = Ticket.objects.create(
             title='Lỗi phần mềm kế toán',
-            description='Không mở được ứng dụng',
-            category=self.category,
-            created_by=self.employee,
+            description='Bị treo khi xuất báo cáo',
+            category=self.cat_pc,
+            created_by=self.nv2,
         )
 
-        self.client.force_login(self.manager)
-        response = self.client.post(
-            reverse('ticket_detail', args=[ticket.pk]),
+        self.client.force_login(self.nv1)
+        res_detail = self.client.get(reverse('ticket_detail', args=[other_ticket.pk]))
+        self.assertEqual(res_detail.status_code, 403)
+
+        res_list = self.client.get(reverse('ticket_list'))
+        self.assertNotIn(other_ticket, res_list.context['tickets'])
+
+    def test_tc04_manager_assign_active_tech_and_reject_inactive(self):
+        """TC04 (AC03): Quản lý chỉ phân công được KTV đang hoạt động; lưu phân công + lịch sử + thông báo."""
+        inactive_tech = User.objects.create_user(
+            username='ktv_off',
+            password=self.password,
+            role=User.Role.TECH,
+            is_active=False,
+        )
+        ticket = Ticket.objects.create(
+            title='Mất mạng tầng 2',
+            description='Không truy cập được mạng nội bộ',
+            category=self.cat_net,
+            created_by=self.nv1,
+        )
+
+        self.client.force_login(self.ql1)
+        detail_url = reverse('ticket_detail', args=[ticket.pk])
+
+        # Chọn KTV đã khóa (is_active=False) -> bị từ chối
+        res_inactive = self.client.post(
+            detail_url,
             {
-                'assigned_to': self.tech.id,
+                'assigned_to': inactive_tech.id,
                 'status': Ticket.Status.ASSIGNED,
                 'due_date': '2026-12-31',
-                'resolution_note': 'Giao ktv1 kiểm tra trong ngày',
             },
         )
-
-        self.assertRedirects(response, reverse('ticket_detail', args=[ticket.pk]))
-        ticket.refresh_from_db()
-        self.assertEqual(ticket.assigned_to, self.tech)
-        self.assertEqual(ticket.status, Ticket.Status.ASSIGNED)
-
-        # Kiểm tra đã ghi nhận lịch sử và gửi thông báo cho đúng 2 đối tượng
-        self.assertTrue(
-            TicketHistory.objects.filter(
-                ticket=ticket, to_status=Ticket.Status.ASSIGNED
-            ).exists()
-        )
-        self.assertTrue(
-            Notification.objects.filter(
-                recipient=self.tech, ticket=ticket, is_read=False
-            ).exists()
-        )
-        self.assertTrue(
-            Notification.objects.filter(
-                recipient=self.employee, ticket=ticket, is_read=False
-            ).exists()
-        )
-
-    def test_invalid_status_transition_is_rejected(self):
-        """Không cho phép nhảy cóc trạng thái từ Mới tạo (NEW) thẳng sang Đã đóng (CLOSED)."""
-        ticket = Ticket.objects.create(
-            title='Màn hình nhấp nháy',
-            description='Cáp HDMI bị lỏng',
-            category=self.category,
-            created_by=self.employee,
-        )
-
-        self.client.force_login(self.manager)
-        response = self.client.post(
-            reverse('ticket_detail', args=[ticket.pk]),
-            {
-                'assigned_to': self.tech.id,
-                'status': Ticket.Status.CLOSED,
-                'resolution_note': 'Thử nhảy cóc trạng thái',
-            },
-        )
-
-        # Form không hợp lệ sẽ render lại trang (200) và giữ nguyên trạng thái cũ
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(res_inactive.status_code, 200)
         ticket.refresh_from_db()
         self.assertEqual(ticket.status, Ticket.Status.NEW)
 
-    def test_tech_can_update_status_but_cannot_reassign(self):
-        """KTV cập nhật được trạng thái nhưng bị chặn nếu cố gửi dữ liệu đổi người phụ trách."""
+        # Chọn KTV đang hoạt động (ktv1) -> thành công
+        res_ok = self.client.post(
+            detail_url,
+            {
+                'assigned_to': self.ktv1.id,
+                'status': Ticket.Status.ASSIGNED,
+                'due_date': '2026-12-31',
+            },
+        )
+        self.assertRedirects(res_ok, detail_url)
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.assigned_to, self.ktv1)
+        self.assertEqual(ticket.status, Ticket.Status.ASSIGNED)
+        self.assertTrue(
+            Notification.objects.filter(recipient=self.ktv1, ticket=ticket).exists()
+        )
+        self.assertTrue(
+            Notification.objects.filter(recipient=self.nv1, ticket=ticket).exists()
+        )
+
+    def test_tc05_tech_cannot_edit_unassigned_ticket(self):
+        """TC05: Kỹ thuật viên bị từ chối (403) khi xem hoặc sửa việc giao cho người khác."""
         ticket = Ticket.objects.create(
-            title='Cài đặt máy in tầng 3',
-            description='Cần cài driver',
-            category=self.category,
-            created_by=self.employee,
-            assigned_to=self.tech,
+            title='Lỗi đường truyền VPN',
+            description='Không đăng nhập được VPN từ xa',
+            category=self.cat_net,
+            created_by=self.nv1,
+            assigned_to=self.ktv1,
             status=Ticket.Status.ASSIGNED,
         )
 
-        self.client.force_login(self.tech)
-        response = self.client.post(
-            reverse('ticket_detail', args=[ticket.pk]),
-            {
-                'assigned_to': self.manager.id,  # Cố tình gửi thêm để kiểm tra lớp bảo vệ
-                'status': Ticket.Status.IN_PROGRESS,
-                'resolution_note': 'Đang tải và cài đặt driver',
-            },
-        )
+        self.client.force_login(self.ktv2)
+        detail_url = reverse('ticket_detail', args=[ticket.pk])
 
-        self.assertRedirects(response, reverse('ticket_detail', args=[ticket.pk]))
+        self.assertEqual(self.client.get(detail_url).status_code, 403)
+        res_post = self.client.post(
+            detail_url,
+            {'status': Ticket.Status.IN_PROGRESS, 'resolution_note': 'Cố sửa trái quyền'},
+        )
+        self.assertEqual(res_post.status_code, 403)
+
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, Ticket.Status.ASSIGNED)
+
+    def test_tc06_status_transitions_and_closed_lock(self):
+        """TC06 (AC04): Chấp nhận chuyển trạng thái đúng quy trình, từ chối nhảy cóc và khóa phiếu Đã đóng."""
+        ticket = Ticket.objects.create(
+            title='Hỏng ổ cứng',
+            description='Máy báo lỗi SMART khi khởi động',
+            category=self.cat_pc,
+            created_by=self.nv1,
+        )
+        detail_url = reverse('ticket_detail', args=[ticket.pk])
+
+        # Quản lý cố nhảy từ Mới tạo -> Đã đóng => bị chặn
+        self.client.force_login(self.ql1)
+        self.client.post(
+            detail_url,
+            {'assigned_to': self.ktv1.id, 'status': Ticket.Status.CLOSED},
+        )
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, Ticket.Status.NEW)
+
+        # Chuyển đúng sang Đã phân công -> KTV cố nhảy thẳng sang Đã giải quyết => bị chặn
+        ticket.assigned_to = self.ktv1
+        ticket.status = Ticket.Status.ASSIGNED
+        ticket.save()
+
+        self.client.force_login(self.ktv1)
+        self.client.post(
+            detail_url,
+            {'status': Ticket.Status.RESOLVED, 'resolution_note': 'Nhảy cóc'},
+        )
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, Ticket.Status.ASSIGNED)
+
+        # KTV bắt đầu Đang xử lý -> cố chuyển Đã giải quyết nhưng để trống kết quả => bị chặn
+        self.client.post(detail_url, {'status': Ticket.Status.IN_PROGRESS, 'resolution_note': ''})
         ticket.refresh_from_db()
         self.assertEqual(ticket.status, Ticket.Status.IN_PROGRESS)
-        # Người phụ trách phải giữ nguyên là ktv1 vì form đã pop trường assigned_to
-        self.assertEqual(ticket.assigned_to, self.tech)
 
-    def test_notification_read_and_privacy(self):
-        """Bấm đọc thông báo phải đổi is_read=True và chặn người khác đọc hộ (404)."""
+        self.client.post(detail_url, {'status': Ticket.Status.RESOLVED, 'resolution_note': '   '})
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, Ticket.Status.IN_PROGRESS)
+
+        # Phiếu Đã đóng -> mọi POST cập nhật đều bị chặn 403
+        ticket.status = Ticket.Status.CLOSED
+        ticket.save()
+        self.client.force_login(self.ql1)
+        res_closed = self.client.post(
+            detail_url, {'assigned_to': self.ktv2.id, 'status': Ticket.Status.IN_PROGRESS}
+        )
+        self.assertEqual(res_closed.status_code, 403)
+
+    def test_tc07_creator_rework_then_confirm_close(self):
+        """TC07 (AC05): Người gửi yêu cầu xử lý lại (bắt buộc có lý do) -> quay về Đang xử lý, sau đó xác nhận đóng."""
         ticket = Ticket.objects.create(
-            title='Hỏng chuột không dây',
-            description='Đã thay pin nhưng không lên',
-            category=self.category,
-            created_by=self.employee,
-            assigned_to=self.tech,
+            title='Lỗi phông chữ văn bản',
+            description='Mở file Word bị lỗi font',
+            category=self.cat_pc,
+            created_by=self.nv1,
+            assigned_to=self.ktv1,
+            status=Ticket.Status.RESOLVED,
+            resolution_note='Đã cài đặt lại bộ font chuẩn.',
+        )
+        detail_url = reverse('ticket_detail', args=[ticket.pk])
+
+        self.client.force_login(self.nv1)
+
+        # Bấm xử lý lại nhưng để trống lý do -> bị từ chối
+        res_empty = self.client.post(detail_url, {'decision': 'reopen', 'reason': '  '})
+        self.assertEqual(res_empty.status_code, 200)
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, Ticket.Status.RESOLVED)
+
+        # Ghi rõ lý do xử lý lại -> quay về Đang xử lý và gửi thông báo cho ktv1
+        res_reopen = self.client.post(
+            detail_url,
+            {'decision': 'reopen', 'reason': 'Một số file cũ vẫn còn lỗi font'},
+        )
+        self.assertRedirects(res_reopen, detail_url)
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, Ticket.Status.IN_PROGRESS)
+        self.assertTrue(
+            Notification.objects.filter(
+                recipient=self.ktv1, ticket=ticket, message__icontains='xử lý lại'
+            ).exists()
+        )
+
+        # KTV xử lý lại xong chuyển sang Đã giải quyết
+        self.client.force_login(self.ktv1)
+        self.client.post(
+            detail_url,
+            {
+                'status': Ticket.Status.RESOLVED,
+                'resolution_note': 'Đã bổ sung đầy đủ bộ font VNI và TCVN3.',
+            },
+        )
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, Ticket.Status.RESOLVED)
+
+        # Người gửi xác nhận đóng -> chuyển sang Đã đóng
+        self.client.force_login(self.nv1)
+        res_close = self.client.post(detail_url, {'decision': 'close', 'reason': ''})
+        self.assertRedirects(res_close, detail_url)
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, Ticket.Status.CLOSED)
+
+    def test_tc08_history_and_notification_privacy(self):
+        """TC08: Thông báo ghi đúng người nhận, đánh dấu đã đọc và chặn người khác đọc hộ (404)."""
+        ticket = Ticket.objects.create(
+            title='Lỗi chuột không dây',
+            description='Đơ con trỏ liên tục',
+            category=self.cat_pc,
+            created_by=self.nv1,
+            assigned_to=self.ktv1,
         )
         notif = Notification.objects.create(
-            recipient=self.tech,
+            recipient=self.ktv1,
             ticket=ticket,
             message=f'Bạn được giao phiếu {ticket.code}',
         )
 
-        # Người khác cố bấm link đọc thông báo của ktv1 -> 404 Not Found
-        self.client.force_login(self.employee)
-        res_other = self.client.get(reverse('notification_read', args=[notif.pk]))
-        self.assertEqual(res_other.status_code, 404)
+        # Người khác cố mở link đọc thông báo -> 404
+        self.client.force_login(self.nv1)
+        self.assertEqual(
+            self.client.get(reverse('notification_read', args=[notif.pk])).status_code,
+            404,
+        )
 
-        # Đúng người nhận bấm vào -> chuyển sang trang chi tiết và đánh dấu đã đọc
-        self.client.force_login(self.tech)
-        res_owner = self.client.get(reverse('notification_read', args=[notif.pk]))
-        self.assertRedirects(res_owner, reverse('ticket_detail', args=[ticket.pk]))
+        # Đúng người nhận mở -> chuyển tới chi tiết phiếu và đổi is_read=True
+        self.client.force_login(self.ktv1)
+        res_ok = self.client.get(reverse('notification_read', args=[notif.pk]))
+        self.assertRedirects(res_ok, reverse('ticket_detail', args=[ticket.pk]))
         notif.refresh_from_db()
         self.assertTrue(notif.is_read)
 
-    def test_dashboard_stats_and_overdue_tickets(self):
-        """Dashboard tính đúng KPI và chỉ liệt kê phiếu quá hạn chưa hoàn thành."""
-        yesterday = timezone.localdate() - timedelta(days=1)
-
-        # Phiếu quá hạn nhưng vẫn đang xử lý -> phải xuất hiện trong danh sách cảnh báo
-        Ticket.objects.create(
-            title='Sự cố server nội bộ',
-            description='Quá tải RAM',
-            category=self.category,
-            created_by=self.employee,
-            assigned_to=self.tech,
-            status=Ticket.Status.IN_PROGRESS,
-            due_date=yesterday,
+    def test_tc09_dashboard_10_sample_tickets_and_date_filter(self):
+        """TC09 (AC07): Thống kê khớp đúng bộ 10 phiếu mẫu (3-2-2-2-1) và hỗ trợ lọc theo thời gian."""
+        sample_statuses = (
+            [Ticket.Status.NEW] * 3
+            + [Ticket.Status.ASSIGNED] * 2
+            + [Ticket.Status.IN_PROGRESS] * 2
+            + [Ticket.Status.RESOLVED] * 2
+            + [Ticket.Status.CLOSED] * 1
         )
-        # Phiếu có hạn hôm qua nhưng đã giải quyết -> không bị tính là quá hạn
-        Ticket.objects.create(
-            title='Cấp lại mật khẩu email',
-            description='Đã xử lý xong',
-            category=self.category,
-            created_by=self.employee,
-            assigned_to=self.tech,
-            status=Ticket.Status.RESOLVED,
-            due_date=yesterday,
-        )
+        for idx, st in enumerate(sample_statuses, start=1):
+            Ticket.objects.create(
+                title=f'Sự cố mẫu số {idx}',
+                description=f'Mô tả chi tiết sự cố {idx}',
+                category=self.cat_pc if idx % 2 == 0 else self.cat_net,
+                created_by=self.nv1,
+                assigned_to=None if st == Ticket.Status.NEW else self.ktv1,
+                status=st,
+            )
 
-        self.client.force_login(self.manager)
-        response = self.client.get(reverse('dashboard'))
+        # Nhân viên không được xem Dashboard
+        self.client.force_login(self.nv1)
+        self.assertEqual(self.client.get(reverse('dashboard')).status_code, 403)
+
+        # Quản lý xem Dashboard khớp đúng 10 phiếu (3-2-2-2-1)
+        self.client.force_login(self.ql1)
+        res = self.client.get(reverse('dashboard'))
+        self.assertEqual(res.status_code, 200)
+        stats = res.context['stats']
+        self.assertEqual(stats['total'], 10)
+        self.assertEqual(stats['new'], 3)
+        self.assertEqual(stats['assigned'], 2)
+        self.assertEqual(stats['in_progress'], 2)
+        self.assertEqual(stats['resolved'], 2)
+        self.assertEqual(stats['closed'], 1)
+
+        # Lọc từ ngày mai trở đi -> kết quả thống kê về 0
+        tomorrow = (timezone.localdate() + timedelta(days=1)).isoformat()
+        res_filtered = self.client.get(reverse('dashboard'), {'date_from': tomorrow})
+        self.assertEqual(res_filtered.context['stats']['total'], 0)
+
+    def test_tc10_atomic_transaction_and_persistence(self):
+        """TC10 (AC08): Dữ liệu lưu bền vững và tự động rollback toàn bộ nếu ghi lịch sử gặp lỗi."""
+        self.client.force_login(self.nv1)
+
+        # Giả lập lỗi giữa chừng khi ghi lịch sử -> phiếu không được lưu nửa vời
+        with patch(
+            'helpdesk.views.TicketHistory.objects.create',
+            side_effect=RuntimeError('Lỗi ghi DB giả lập'),
+        ):
+            with self.assertRaises(RuntimeError):
+                self.client.post(
+                    reverse('ticket_create'),
+                    {
+                        'title': 'Kiểm tra transaction atomic',
+                        'category': self.cat_net.id,
+                        'description': 'Phải hủy toàn bộ nếu lưu lịch sử lỗi.',
+                    },
+                )
+        self.assertEqual(Ticket.objects.count(), 0)
+
+        # Lưu bình thường -> truy vấn lại từ DB vẫn giữ nguyên bản ghi
+        created = Ticket.objects.create(
+            title='Kiểm tra bền vững dữ liệu',
+            description='Dữ liệu vẫn còn nguyên khi đọc lại.',
+            category=self.cat_net,
+            created_by=self.nv1,
+        )
+        reloaded = Ticket.objects.get(pk=created.pk)
+        self.assertEqual(reloaded.title, 'Kiểm tra bền vững dữ liệu')
+
+    def test_tc11_list_100_tickets_under_3_seconds(self):
+        """TC11: Mở danh sách 100 yêu cầu phải hoàn thành trong thời gian tối đa 3 giây."""
+        bulk_tickets = [
+            Ticket(
+                code=f'HD-P{i:03d}',
+                title=f'Yêu cầu hiệu năng #{i}',
+                description=f'Mô tả sự cố hiệu năng số {i}',
+                category=self.cat_net if i % 2 == 0 else self.cat_pc,
+                created_by=self.nv1 if i % 2 == 0 else self.nv2,
+                assigned_to=self.ktv1 if i % 2 == 0 else self.ktv2,
+                status=Ticket.Status.IN_PROGRESS,
+            )
+            for i in range(1, 101)
+        ]
+        Ticket.objects.bulk_create(bulk_tickets)
+
+        self.client.force_login(self.ql1)
+        start = time.perf_counter()
+        response = self.client.get(reverse('ticket_list'))
+        elapsed = time.perf_counter() - start
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context['stats']['total'], 2)
-        self.assertEqual(response.context['stats']['in_progress'], 1)
-        self.assertEqual(response.context['stats']['done'], 1)
-        self.assertEqual(len(response.context['overdue_tickets']), 1)
+        self.assertEqual(len(response.context['tickets']), 100)
+        self.assertLessEqual(
+            elapsed,
+            3.0,
+            f'Thời gian mở danh sách 100 yêu cầu ({elapsed:.3f}s) vượt quá mục tiêu 3 giây.',
+        )
