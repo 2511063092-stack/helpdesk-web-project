@@ -5,6 +5,7 @@ from django.db import transaction
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_POST
 
 from .forms import (
@@ -374,56 +375,85 @@ def notification_mark_all_read(request):
 
 @login_required
 def dashboard(request):
-    """Trang thống kê tổng quan hệ thống (chỉ dành cho Quản lý / Superuser)."""
+    """Trang thống kê tổng quan theo đủ 5 trạng thái và bộ lọc thời gian (chỉ Quản lý)."""
     if not _is_manager(request.user):
         raise PermissionDenied('Chỉ Quản lý mới có quyền xem trang thống kê.')
 
-    stats = Ticket.objects.aggregate(
+    # Đọc bộ lọc khoảng thời gian từ thanh địa chỉ (GET)
+    date_from_str = request.GET.get('date_from', '').strip()
+    date_to_str = request.GET.get('date_to', '').strip()
+    start_date = parse_date(date_from_str)
+    end_date = parse_date(date_to_str)
+
+    date_error = ''
+    if start_date and end_date and start_date > end_date:
+        date_error = 'Ngày bắt đầu không được lớn hơn ngày kết thúc.'
+
+    # 1. Tập yêu cầu gốc đã áp dụng bộ lọc thời gian (theo ngày tạo phiếu)
+    tickets_qs = Ticket.objects.all()
+    if start_date:
+        tickets_qs = tickets_qs.filter(created_at__date__gte=start_date)
+    if end_date:
+        tickets_qs = tickets_qs.filter(created_at__date__lte=end_date)
+
+    # 2. Tính tổng và tách riêng từng trạng thái để khớp tuyệt đối AC07 / TC09
+    stats = tickets_qs.aggregate(
         total=Count('id'),
         new=Count('id', filter=Q(status=Ticket.Status.NEW)),
-        in_progress=Count(
-            'id',
-            filter=Q(status__in=[Ticket.Status.ASSIGNED, Ticket.Status.IN_PROGRESS]),
-        ),
-        done=Count(
-            'id',
-            filter=Q(status__in=[Ticket.Status.RESOLVED, Ticket.Status.CLOSED]),
-        ),
+        assigned=Count('id', filter=Q(status=Ticket.Status.ASSIGNED)),
+        in_progress=Count('id', filter=Q(status=Ticket.Status.IN_PROGRESS)),
+        resolved=Count('id', filter=Q(status=Ticket.Status.RESOLVED)),
+        closed=Count('id', filter=Q(status=Ticket.Status.CLOSED)),
     )
 
-    by_category = Category.objects.annotate(
-        ticket_count=Count('tickets')
-    ).order_by('-ticket_count')
+    # Chuẩn bị điều kiện thời gian dùng chung cho bảng Danh mục và Kỹ thuật viên
+    cat_filter = None
+    tech_total_filter = None
+    tech_open_filter = Q(
+        assigned_tickets__status__in=[
+            Ticket.Status.ASSIGNED,
+            Ticket.Status.IN_PROGRESS,
+        ]
+    )
+    tech_done_filter = Q(
+        assigned_tickets__status__in=[
+            Ticket.Status.RESOLVED,
+            Ticket.Status.CLOSED,
+        ]
+    )
 
+    if start_date or end_date:
+        cat_filter = Q()
+        tech_total_filter = Q()
+        if start_date:
+            cat_filter &= Q(tickets__created_at__date__gte=start_date)
+            tech_total_filter &= Q(assigned_tickets__created_at__date__gte=start_date)
+        if end_date:
+            cat_filter &= Q(tickets__created_at__date__lte=end_date)
+            tech_total_filter &= Q(assigned_tickets__created_at__date__lte=end_date)
+        tech_open_filter &= tech_total_filter
+        tech_done_filter &= tech_total_filter
+
+    # 3. Thống kê theo Danh mục
+    by_category = Category.objects.annotate(
+        ticket_count=Count('tickets', filter=cat_filter)
+    ).order_by('-ticket_count', 'code')
+
+    # 4. Thống kê khối lượng công việc của các Kỹ thuật viên đang hoạt động
     by_tech = (
-        User.objects.filter(role__in=[User.Role.TECH, User.Role.MANAGER])
+        User.objects.filter(role=User.Role.TECH, is_active=True)
         .annotate(
-            total_assigned=Count('assigned_tickets'),
-            open_assigned=Count(
-                'assigned_tickets',
-                filter=Q(
-                    assigned_tickets__status__in=[
-                        Ticket.Status.ASSIGNED,
-                        Ticket.Status.IN_PROGRESS,
-                    ]
-                ),
-            ),
-            done_assigned=Count(
-                'assigned_tickets',
-                filter=Q(
-                    assigned_tickets__status__in=[
-                        Ticket.Status.RESOLVED,
-                        Ticket.Status.CLOSED,
-                    ]
-                ),
-            ),
+            total_assigned=Count('assigned_tickets', filter=tech_total_filter),
+            open_assigned=Count('assigned_tickets', filter=tech_open_filter),
+            done_assigned=Count('assigned_tickets', filter=tech_done_filter),
         )
         .order_by('-open_assigned', '-total_assigned')
     )
 
+    # 5. Danh sách yêu cầu quá hạn chưa hoàn thành
     today = timezone.localdate()
     overdue_tickets = (
-        Ticket.objects.select_related('category', 'assigned_to')
+        tickets_qs.select_related('category', 'assigned_to')
         .filter(due_date__lt=today)
         .exclude(status__in=[Ticket.Status.RESOLVED, Ticket.Status.CLOSED])
         .order_by('due_date')
@@ -435,5 +465,8 @@ def dashboard(request):
         'by_tech': by_tech,
         'overdue_tickets': overdue_tickets,
         'today': today,
+        'date_from': date_from_str,
+        'date_to': date_to_str,
+        'date_error': date_error,
     }
     return render(request, 'helpdesk/dashboard.html', context)

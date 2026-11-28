@@ -3,37 +3,82 @@
 {% block title %}Thống kê tổng quan - IT Helpdesk{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="d-flex justify-content-between align-items-center mb-3">
     <div>
         <h3 class="mb-0">Thống kê tổng quan (Dashboard)</h3>
-        <small class="text-muted">Số liệu tính đến ngày {{ today|date:"d/m/Y" }}</small>
+        <small class="text-muted">Ngày hiện tại: {{ today|date:"d/m/Y" }}</small>
     </div>
     <a href="{% url 'ticket_list' %}" class="btn btn-outline-primary btn-sm">
         &larr; Danh sách yêu cầu
     </a>
 </div>
 
-<!-- Hàng 1: 4 thẻ chỉ số KPI -->
+<!-- Bộ lọc thống kê theo khoảng thời gian tạo yêu cầu -->
+<div class="card shadow-sm mb-4">
+    <div class="card-body">
+        <form method="get" class="row g-2 align-items-end">
+            <div class="col-md-4">
+                <label for="id_date_from" class="form-label small fw-semibold mb-1">Từ ngày</label>
+                <input
+                    type="date"
+                    name="date_from"
+                    id="id_date_from"
+                    value="{{ date_from }}"
+                    class="form-control"
+                >
+            </div>
+            <div class="col-md-4">
+                <label for="id_date_to" class="form-label small fw-semibold mb-1">Đến ngày</label>
+                <input
+                    type="date"
+                    name="date_to"
+                    id="id_date_to"
+                    value="{{ date_to }}"
+                    class="form-control"
+                >
+            </div>
+            <div class="col-md-4 d-flex gap-2">
+                <button type="submit" class="btn btn-primary w-100">Lọc theo thời gian</button>
+                <a href="{% url 'dashboard' %}" class="btn btn-outline-secondary">Xóa lọc</a>
+            </div>
+        </form>
+
+        {% if date_error %}
+        <div class="alert alert-warning py-2 small mt-2 mb-0">{{ date_error }}</div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Hàng 1: Tổng số và đủ 5 trạng thái riêng lẻ (khớp AC07 / TC09) -->
 <div class="row g-3 mb-4">
-    <div class="col-6 col-md-3">
+    <div class="col-6 col-md-4 col-lg-2">
         <div class="card shadow-sm border-start border-primary border-4 h-100">
             <div class="card-body">
-                <div class="text-muted small">Tổng số yêu cầu</div>
+                <div class="text-muted small">Tổng yêu cầu</div>
                 <div class="fs-2 fw-bold text-primary">{{ stats.total }}</div>
             </div>
         </div>
     </div>
 
-    <div class="col-6 col-md-3">
-        <div class="card shadow-sm border-start border-warning border-4 h-100">
+    <div class="col-6 col-md-4 col-lg-2">
+        <div class="card shadow-sm border-start border-secondary border-4 h-100">
             <div class="card-body">
-                <div class="text-muted small">Mới tạo (Chưa giao)</div>
-                <div class="fs-2 fw-bold text-warning">{{ stats.new }}</div>
+                <div class="text-muted small">Mới tạo</div>
+                <div class="fs-2 fw-bold text-secondary">{{ stats.new }}</div>
             </div>
         </div>
     </div>
 
-    <div class="col-6 col-md-3">
+    <div class="col-6 col-md-4 col-lg-2">
+        <div class="card shadow-sm border-start border-warning border-4 h-100">
+            <div class="card-body">
+                <div class="text-muted small">Đã phân công</div>
+                <div class="fs-2 fw-bold text-warning">{{ stats.assigned }}</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-6 col-md-4 col-lg-2">
         <div class="card shadow-sm border-start border-info border-4 h-100">
             <div class="card-body">
                 <div class="text-muted small">Đang xử lý</div>
@@ -42,11 +87,20 @@
         </div>
     </div>
 
-    <div class="col-6 col-md-3">
+    <div class="col-6 col-md-4 col-lg-2">
         <div class="card shadow-sm border-start border-success border-4 h-100">
             <div class="card-body">
-                <div class="text-muted small">Đã hoàn thành</div>
-                <div class="fs-2 fw-bold text-success">{{ stats.done }}</div>
+                <div class="text-muted small">Đã giải quyết</div>
+                <div class="fs-2 fw-bold text-success">{{ stats.resolved }}</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-6 col-md-4 col-lg-2">
+        <div class="card shadow-sm border-start border-dark border-4 h-100">
+            <div class="card-body">
+                <div class="text-muted small">Đã đóng</div>
+                <div class="fs-2 fw-bold text-dark">{{ stats.closed }}</div>
             </div>
         </div>
     </div>
@@ -123,7 +177,7 @@
     </div>
 </div>
 
-<!-- Hàng 3: Cảnh báo các yêu cầu quá hạn xử lý -->
+<!-- Hàng 3: Cảnh báo yêu cầu quá hạn xử lý -->
 <div class="card shadow-sm border-danger">
     <div class="card-header bg-danger text-white fw-semibold">
         Yêu cầu quá hạn xử lý ({{ overdue_tickets|length }})
