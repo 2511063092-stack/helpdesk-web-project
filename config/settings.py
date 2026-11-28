@@ -11,7 +11,6 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
 from pathlib import Path
-from pathlib import Path
 import os
 from dotenv import load_dotenv
 
@@ -31,8 +30,11 @@ SECRET_KEY = os.getenv('SECRET_KEY', 'fallback-dev-key')
 # os.getenv trả về string, so sánh == 'True' -> đổi thành Boolean
 DEBUG = os.getenv('DEBUG', 'False') == 'True'
 
-ALLOWED_HOSTS = []
-
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.getenv('ALLOWED_HOSTS', '127.0.0.1,localhost').split(',')
+    if host.strip()
+]
 
 # Application definition
 
@@ -140,3 +142,42 @@ AUTH_USER_MODEL = 'helpdesk.User'  # dùng bảng User tùy chỉnh có phân qu
 LOGIN_URL = 'login'                # Trang chuyển tới khi chưa đăng nhập
 LOGIN_REDIRECT_URL = 'ticket_list' # Trang mở ra sau khi đăng nhập thành công
 LOGOUT_REDIRECT_URL = 'login'      # Trang quay về sau khi đăng xuất
+# Tự động tạo thư mục logs/ để ghi nhật ký lỗi ứng dụng
+LOG_DIR = BASE_DIR / 'logs'
+LOG_DIR.mkdir(exist_ok=True)
+
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'verbose': {
+            'format': '[{asctime}] {levelname} {name}: {message}',
+            'style': '{',
+        },
+    },
+    'handlers': {
+        'error_file': {
+            'level': 'ERROR',
+            'class': 'logging.FileHandler',
+            'filename': LOG_DIR / 'error.log',
+            'encoding': 'utf-8',
+            'formatter': 'verbose',
+        },
+        'console': {
+            'class': 'logging.StreamHandler',
+            'formatter': 'verbose',
+        },
+    },
+    'loggers': {
+        'django': {
+            'handlers': ['error_file', 'console'],
+            'level': 'ERROR',
+            'propagate': False,
+        },
+        'helpdesk': {
+            'handlers': ['error_file', 'console'],
+            'level': 'WARNING',
+            'propagate': False,
+        },
+    },
+}

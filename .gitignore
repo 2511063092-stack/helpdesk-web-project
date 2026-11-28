@@ -1,10 +1,17 @@
-# Bỏ qua môi trường ảo (máy khác tự cài lại bằng requirements.txt)
+# Môi trường ảo và file biên dịch Python
 .venv/
-
-# Bỏ qua file biên dịch tạm của Python
 __pycache__/
-*.pyc
+*.py[cod]
 
-# Bỏ qua file biên dịch tạm của Python
-db.sqlite3
+# Biến môi trường chứa khóa bí mật (tuyệt đối không đẩy lên Git)
 .env
+
+# Thư mục chứa nhật ký lỗi và bản sao lưu cục bộ
+logs/
+backups/
+
+# Cấu hình cá nhân của IDE
+.vscode/
+
+# Cơ sở dữ liệu cục bộ
+db.sqlite3
