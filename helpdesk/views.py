@@ -1,4 +1,4 @@
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -446,7 +446,7 @@ def dashboard(request):
     )
     end_dt = (
         timezone.make_aware(datetime.combine(end_date + timedelta(days=1), time.min), tz)
-        if end_date
+        if end_date and end_date < date.max
         else None
     )
 

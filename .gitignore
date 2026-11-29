@@ -18,3 +18,6 @@ db.sqlite3
 
 # Đồ thị tri thức cục bộ của Graphify
 graphify-out/
+
+# Tệp tĩnh thu gom khi chạy collectstatic
+staticfiles/
