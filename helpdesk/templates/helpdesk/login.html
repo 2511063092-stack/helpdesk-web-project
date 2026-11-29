@@ -3,52 +3,70 @@
 {% block title %}Đăng nhập - IT Helpdesk{% endblock %}
 
 {% block content %}
-<div class="row justify-content-center mt-4">
-    <div class="col-md-5">
-        <div class="card shadow-sm">
-            <div class="card-header bg-white py-3 text-center">
-                <h4 class="mb-0">Đăng nhập hệ thống</h4>
+<section class="hd-auth-wrap" aria-labelledby="login-heading">
+    <div class="hd-auth-card">
+        <div class="hd-auth-header">
+            <div class="hd-auth-logo" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                </svg>
             </div>
-            <div class="card-body">
-                {% if form.errors %}
-                <div class="alert alert-danger py-2 small">
-                    Tên đăng nhập hoặc mật khẩu không đúng. Vui lòng thử lại.
-                </div>
-                {% endif %}
+            <h1 id="login-heading" class="hd-auth-title">Đăng nhập hệ thống</h1>
+            <p class="hd-auth-subtitle">Cổng tiếp nhận và xử lý yêu cầu hỗ trợ CNTT nội bộ</p>
+        </div>
 
-                <form method="post">
-                    {% csrf_token %}
-                    <!-- Giữ lại đường dẫn cũ để chuyển về sau khi đăng nhập -->
-                    <input type="hidden" name="next" value="{{ next }}">
-
-                    <div class="mb-3">
-                        <label for="id_username" class="form-label fw-semibold">Tên đăng nhập</label>
-                        <input
-                            type="text"
-                            name="username"
-                            id="id_username"
-                            value="{{ form.username.value|default:'' }}"
-                            class="form-control"
-                            autofocus
-                            required
-                        >
-                    </div>
-
-                    <div class="mb-3">
-                        <label for="id_password" class="form-label fw-semibold">Mật khẩu</label>
-                        <input
-                            type="password"
-                            name="password"
-                            id="id_password"
-                            class="form-control"
-                            required
-                        >
-                    </div>
-
-                    <button type="submit" class="btn btn-primary w-100">Đăng nhập</button>
-                </form>
+        {% if form.errors %}
+        <div id="login-error-summary" class="hd-auth-error alert alert-danger" role="alert" aria-live="assertive">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="12" y1="8" x2="12" y2="12"/>
+                <line x1="12" y1="16" x2="12.01" y2="16"/>
+            </svg>
+            <div>
+                <div class="fw-semibold">Đăng nhập không thành công</div>
+                <div>Tên đăng nhập hoặc mật khẩu không đúng. Vui lòng thử lại.</div>
             </div>
         </div>
+        {% endif %}
+
+        <form method="post">
+            {% csrf_token %}
+            <!-- Giữ lại đường dẫn cũ để chuyển về sau khi đăng nhập -->
+            <input type="hidden" name="next" value="{{ next }}">
+
+            <div class="mb-3">
+                <label for="id_username" class="form-label fw-semibold">Tên đăng nhập</label>
+                <input
+                    type="text"
+                    name="username"
+                    id="id_username"
+                    value="{{ form.username.value|default:'' }}"
+                    class="form-control{% if form.errors %} is-invalid{% endif %}"
+                    autocomplete="username"
+                    placeholder="Nhập tên tài khoản"
+                    {% if form.errors %}aria-invalid="true" aria-describedby="login-error-summary"{% endif %}
+                    autofocus
+                    required
+                >
+            </div>
+
+            <div class="mb-4">
+                <label for="id_password" class="form-label fw-semibold">Mật khẩu</label>
+                <input
+                    type="password"
+                    name="password"
+                    id="id_password"
+                    class="form-control{% if form.errors %} is-invalid{% endif %}"
+                    autocomplete="current-password"
+                    placeholder="Nhập mật khẩu"
+                    {% if form.errors %}aria-invalid="true" aria-describedby="login-error-summary"{% endif %}
+                    required
+                >
+            </div>
+
+            <button type="submit" class="btn btn-primary w-100 hd-auth-submit">Đăng nhập</button>
+        </form>
     </div>
-</div>
+</section>
 {% endblock %}
