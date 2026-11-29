@@ -15,3 +15,6 @@ backups/
 
 # Cơ sở dữ liệu cục bộ
 db.sqlite3
+
+# Đồ thị tri thức cục bộ của Graphify
+graphify-out/
