@@ -13,6 +13,38 @@
 - **Tìm kiếm, Lọc & Dashboard:** Tìm theo mã/tiêu đề, lọc trạng thái/danh mục; trang Dashboard thống kê đủ 5 trạng thái riêng lẻ, lọc theo khoảng thời gian, thống kê theo danh mục/kỹ thuật viên và cảnh báo phiếu quá hạn.
 - **Bảo mật & Vận hành:** Tách khóa bí mật qua `.env` (kèm `.env.example`), ghi nhật ký lỗi hệ thống vào `logs/error.log` bằng `RotatingFileHandler` (giới hạn 5MB/tệp, lưu xoay vòng 3 bản).
 
+## Kiến trúc hệ thống
+
+### Luồng xử lý tổng thể
+
+```mermaid
+flowchart LR
+    U["Người dùng (EMPLOYEE / TECH / MANAGER)"] --> V["Django Views & RBAC (ticket_list, ticket_detail, dashboard)"]
+    V --> F["Django Forms"]
+    F --> M["SQLite / Models (User, Category, Ticket, TicketHistory, Notification — transaction.atomic + select_for_update)"]
+    M --> T["Templates + Bootstrap 5 + app.css"]
+    T --> U
+```
+
+### Vòng đời 5 trạng thái yêu cầu
+
+```mermaid
+stateDiagram-v2
+    NEW : Mới tạo
+    ASSIGNED : Đã phân công
+    IN_PROGRESS : Đang xử lý
+    RESOLVED : Đã giải quyết
+    CLOSED : Đã đóng
+
+    [*] --> NEW : Nhân viên tạo yêu cầu
+    NEW --> ASSIGNED : Quản lý phân công KTV
+    ASSIGNED --> IN_PROGRESS : KTV bắt đầu xử lý
+    IN_PROGRESS --> RESOLVED : KTV ghi kết quả xử lý
+    RESOLVED --> IN_PROGRESS : Nhân viên yêu cầu xử lý lại (kèm lý do)
+    RESOLVED --> CLOSED : Nhân viên xác nhận đóng
+    CLOSED --> [*]
+```
+
 ## 2. Hướng dẫn cài đặt và chạy demo (Windows PowerShell)
 
 ```powershell
