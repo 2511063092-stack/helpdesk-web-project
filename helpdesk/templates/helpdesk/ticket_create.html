@@ -3,49 +3,117 @@
 {% block title %}Tạo yêu cầu hỗ trợ - IT Helpdesk{% endblock %}
 
 {% block content %}
-<div class="row justify-content-center">
-    <div class="col-md-8">
-        <div class="card shadow-sm">
-            <div class="card-header bg-white py-3">
-                <h4 class="mb-0">Tạo yêu cầu hỗ trợ mới</h4>
+<div class="hd-form-shell">
+    <a href="{% url 'ticket_list' %}" class="hd-back-link">
+        <span aria-hidden="true">&larr;</span>
+        <span>Quay lại danh sách yêu cầu</span>
+    </a>
+
+    <div class="hd-page-header mb-4">
+        <div>
+            <h1 class="hd-page-title">Tạo yêu cầu hỗ trợ mới</h1>
+            <p class="hd-page-subtitle">Cung cấp đầy đủ tiêu đề, danh mục và mô tả sự cố để được phân công xử lý nhanh.</p>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-body p-4">
+            <!-- Hiển thị Người gửi ở chế độ chỉ đọc (lấy trực tiếp từ tài khoản đăng nhập) -->
+            <div class="mb-4 pb-3 border-bottom">
+                <label for="id_submitter_readonly" class="form-label fw-semibold">Người gửi</label>
+                <input
+                    type="text"
+                    id="id_submitter_readonly"
+                    class="form-control hd-readonly-input"
+                    value="{{ request.user.get_full_name|default:request.user.username }} ({{ request.user.get_role_display }})"
+                    readonly
+                >
             </div>
-            <div class="card-body">
-                <!-- Hiển thị Người gửi ở chế độ chỉ đọc (lấy trực tiếp từ tài khoản đăng nhập) -->
+
+            <!-- novalidate giúp kiểm thử thông báo lỗi chi tiết từ Backend (AC02) -->
+            <form method="post" novalidate>
+                {% csrf_token %}
+
+                {% if form.non_field_errors %}
+                <div class="alert alert-danger hd-alert mb-3" role="alert">
+                    {{ form.non_field_errors|striptags }}
+                </div>
+                {% endif %}
+
                 <div class="mb-3">
-                    <label class="form-label fw-semibold">Người gửi</label>
+                    <label for="{{ form.title.id_for_label }}" class="form-label fw-semibold">
+                        {{ form.title.label }} <span class="text-danger">*</span>
+                    </label>
                     <input
                         type="text"
-                        class="form-control bg-light"
-                        value="{{ request.user.get_full_name|default:request.user.username }} ({{ request.user.get_role_display }})"
-                        readonly
+                        name="{{ form.title.html_name }}"
+                        id="{{ form.title.id_for_label }}"
+                        value="{{ form.title.value|default:'' }}"
+                        maxlength="200"
+                        class="form-control{% if form.title.errors %} is-invalid{% endif %}"
+                        placeholder="VD: Không kết nối được máy in phòng kế toán"
+                        {% if form.title.errors %}aria-invalid="true" aria-describedby="error-title"{% endif %}
+                        required
                     >
+                    {% if form.title.errors %}
+                        <div id="error-title" class="invalid-feedback d-block" role="alert">
+                            {{ form.title.errors|striptags }}
+                        </div>
+                    {% endif %}
                 </div>
 
-                <!-- novalidate giúp kiểm thử thông báo lỗi chi tiết từ Backend (AC02) -->
-                <form method="post" novalidate>
-                    {% csrf_token %}
+                <div class="mb-3">
+                    <label for="{{ form.category.id_for_label }}" class="form-label fw-semibold">
+                        {{ form.category.label }} <span class="text-danger">*</span>
+                    </label>
+                    <select
+                        name="{{ form.category.html_name }}"
+                        id="{{ form.category.id_for_label }}"
+                        class="form-select{% if form.category.errors %} is-invalid{% endif %}"
+                        {% if form.category.errors %}aria-invalid="true" aria-describedby="error-category"{% endif %}
+                        required
+                    >
+                        {% for val, label in form.category.field.choices %}
+                            <option
+                                value="{{ val }}"
+                                {% if form.category.value|stringformat:"s" == val|stringformat:"s" %}selected{% endif %}
+                            >
+                                {% if not val %}-- Chọn danh mục sự cố --{% else %}{{ label }}{% endif %}
+                            </option>
+                        {% endfor %}
+                    </select>
+                    {% if form.category.errors %}
+                        <div id="error-category" class="invalid-feedback d-block" role="alert">
+                            {{ form.category.errors|striptags }}
+                        </div>
+                    {% endif %}
+                </div>
 
-                    {% for field in form %}
-                    <div class="mb-3">
-                        <label for="{{ field.id_for_label }}" class="form-label fw-semibold">
-                            {{ field.label }}
-                            {% if field.field.required %}
-                                <span class="text-danger">*</span>
-                            {% endif %}
-                        </label>
-                        {{ field }}
-                        {% if field.errors %}
-                            <div class="text-danger small mt-1">{{ field.errors|striptags }}</div>
-                        {% endif %}
-                    </div>
-                    {% endfor %}
+                <div class="mb-4">
+                    <label for="{{ form.description.id_for_label }}" class="form-label fw-semibold">
+                        {{ form.description.label }} <span class="text-danger">*</span>
+                    </label>
+                    <textarea
+                        name="{{ form.description.html_name }}"
+                        id="{{ form.description.id_for_label }}"
+                        rows="5"
+                        class="form-control{% if form.description.errors %} is-invalid{% endif %}"
+                        placeholder="Mô tả chi tiết sự cố, thiết bị liên quan và thời điểm phát sinh..."
+                        {% if form.description.errors %}aria-invalid="true" aria-describedby="error-description"{% endif %}
+                        required
+                    >{{ form.description.value|default:'' }}</textarea>
+                    {% if form.description.errors %}
+                        <div id="error-description" class="invalid-feedback d-block" role="alert">
+                            {{ form.description.errors|striptags }}
+                        </div>
+                    {% endif %}
+                </div>
 
-                    <div class="d-flex gap-2">
-                        <button type="submit" class="btn btn-primary">Gửi yêu cầu</button>
-                        <a href="{% url 'ticket_list' %}" class="btn btn-outline-secondary">Quay lại</a>
-                    </div>
-                </form>
-            </div>
+                <div class="d-flex flex-wrap align-items-center gap-2 pt-3 border-top">
+                    <button type="submit" class="btn btn-primary px-4">Gửi yêu cầu</button>
+                    <a href="{% url 'ticket_list' %}" class="btn btn-outline-secondary">Quay lại</a>
+                </div>
+            </form>
         </div>
     </div>
 </div>

@@ -3,17 +3,26 @@
 {% block title %}Danh sách yêu cầu - IT Helpdesk{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <h3 class="mb-0">Danh sách yêu cầu hỗ trợ</h3>
-    <a href="{% url 'ticket_create' %}" class="btn btn-success">+ Tạo yêu cầu mới</a>
+<div class="hd-page-header">
+    <div>
+        <h1 class="hd-page-title">Danh sách yêu cầu hỗ trợ</h1>
+        <p class="hd-page-subtitle">Hiển thị {{ tickets|length }} yêu cầu trong phạm vi quyền của bạn.</p>
+    </div>
+    <a href="{% url 'ticket_create' %}" class="btn btn-primary d-inline-flex align-items-center gap-2">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="12" y1="5" x2="12" y2="19"/>
+            <line x1="5" y1="12" x2="19" y2="12"/>
+        </svg>
+        <span>Tạo yêu cầu mới</span>
+    </a>
 </div>
 
 <!-- Thanh tìm kiếm và lọc (dùng GET vì chỉ đọc dữ liệu, không sửa Database) -->
-<div class="card shadow-sm mb-3">
+<div class="card mb-4">
     <div class="card-body">
-        <form method="get" class="row g-2 align-items-end">
-            <div class="col-md-4">
-                <label for="id_q" class="form-label small fw-semibold mb-1">Tìm kiếm</label>
+        <form method="get" class="row g-2 g-md-3 align-items-end">
+            <div class="col-12 col-lg-4">
+                <label for="id_q" class="form-label fw-semibold mb-1">Tìm kiếm</label>
                 <input
                     type="text"
                     name="q"
@@ -24,8 +33,8 @@
                 >
             </div>
 
-            <div class="col-md-3">
-                <label for="id_status" class="form-label small fw-semibold mb-1">Trạng thái</label>
+            <div class="col-12 col-sm-6 col-lg-3">
+                <label for="id_status" class="form-label fw-semibold mb-1">Trạng thái</label>
                 <select name="status" id="id_status" class="form-select">
                     <option value="">-- Tất cả trạng thái --</option>
                     {% for val, label in statuses %}
@@ -36,8 +45,8 @@
                 </select>
             </div>
 
-            <div class="col-md-3">
-                <label for="id_category" class="form-label small fw-semibold mb-1">Danh mục</label>
+            <div class="col-12 col-sm-6 col-lg-3">
+                <label for="id_category" class="form-label fw-semibold mb-1">Danh mục</label>
                 <select name="category" id="id_category" class="form-select">
                     <option value="">-- Tất cả danh mục --</option>
                     {% for cat in categories %}
@@ -48,47 +57,79 @@
                 </select>
             </div>
 
-            <div class="col-md-2 d-flex gap-1">
-                <button type="submit" class="btn btn-primary w-100">Lọc</button>
+            <div class="col-12 col-lg-2 d-flex gap-2">
+                <button type="submit" class="btn btn-primary flex-grow-1">Lọc</button>
                 <a href="{% url 'ticket_list' %}" class="btn btn-outline-secondary">Xóa</a>
             </div>
         </form>
     </div>
 </div>
 
-<div class="card shadow-sm">
+<div class="card overflow-hidden">
     <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
-            <thead class="table-light">
+        <table class="table hd-table align-middle mb-0">
+            <thead>
                 <tr>
-                    <th>Mã</th>
-                    <th>Tiêu đề</th>
-                    <th>Danh mục</th>
-                    <th>Người gửi</th>
-                    <th>Kỹ thuật viên</th>
-                    <th>Trạng thái</th>
-                    <th>Thời gian tạo</th>
+                    <th scope="col">Mã</th>
+                    <th scope="col">Tiêu đề</th>
+                    <th scope="col">Danh mục</th>
+                    <th scope="col">Người gửi</th>
+                    <th scope="col">Kỹ thuật viên</th>
+                    <th scope="col">Trạng thái</th>
+                    <th scope="col">Thời gian tạo</th>
                 </tr>
             </thead>
             <tbody>
                 {% for ticket in tickets %}
                 <tr>
-                    <td class="fw-bold">
-                        <a href="{% url 'ticket_detail' ticket.pk %}" class="text-decoration-none">
+                    <td>
+                        <a href="{% url 'ticket_detail' ticket.pk %}" class="hd-code hd-code-link">
                             {{ ticket.code }}
                         </a>
                     </td>
-                    <td>{{ ticket.title }}</td>
-                    <td>{{ ticket.category.name }}</td>
+                    <td>
+                        <a href="{% url 'ticket_detail' ticket.pk %}" class="hd-table-title">
+                            {{ ticket.title }}
+                        </a>
+                    </td>
+                    <td class="text-secondary">{{ ticket.category.name }}</td>
                     <td>{{ ticket.created_by.username }}</td>
-                    <td>{{ ticket.assigned_to.username|default:"Chưa giao" }}</td>
-                    <td><span class="badge bg-secondary">{{ ticket.get_status_display }}</span></td>
-                    <td>{{ ticket.created_at|date:"d/m/Y H:i" }}</td>
+                    <td>
+                        {% if ticket.assigned_to %}
+                            {{ ticket.assigned_to.username }}
+                        {% else %}
+                            <span class="text-muted">Chưa giao</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <span class="status-badge status-{{ ticket.status }}">{{ ticket.get_status_display }}</span>
+                    </td>
+                    <td class="text-muted text-nowrap">{{ ticket.created_at|date:"d/m/Y H:i" }}</td>
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="7" class="text-center text-muted py-4">
-                        Không tìm thấy yêu cầu hỗ trợ nào phù hợp.
+                    <td colspan="7" class="p-0 border-0">
+                        <div class="hd-empty-state">
+                            <div class="hd-empty-icon" aria-hidden="true">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/>
+                                    <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>
+                                </svg>
+                            </div>
+                            <p class="fw-semibold text-dark mb-1">Không tìm thấy yêu cầu hỗ trợ nào phù hợp.</p>
+                            <p class="small mb-3">
+                                {% if q or selected_status or selected_category %}
+                                    Thử điều chỉnh từ khóa hoặc xóa bộ lọc hiện tại để xem toàn bộ danh sách.
+                                {% else %}
+                                    Bạn chưa có yêu cầu nào. Tạo yêu cầu mới để đội ngũ kỹ thuật hỗ trợ.
+                                {% endif %}
+                            </p>
+                            {% if q or selected_status or selected_category %}
+                                <a href="{% url 'ticket_list' %}" class="btn btn-outline-secondary btn-sm">Xóa bộ lọc</a>
+                            {% else %}
+                                <a href="{% url 'ticket_create' %}" class="btn btn-primary btn-sm">Tạo yêu cầu mới</a>
+                            {% endif %}
+                        </div>
                     </td>
                 </tr>
                 {% endfor %}

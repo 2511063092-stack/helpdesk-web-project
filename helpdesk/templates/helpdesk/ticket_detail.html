@@ -3,97 +3,163 @@
 {% block title %}{{ ticket.code }} - IT Helpdesk{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
+<a href="{% url 'ticket_list' %}" class="hd-back-link">
+    <span aria-hidden="true">&larr;</span>
+    <span>Quay lại danh sách yêu cầu</span>
+</a>
+
+<div class="hd-page-header">
     <div>
-        <a href="{% url 'ticket_list' %}" class="text-decoration-none small">&larr; Quay lại danh sách</a>
-        <h3 class="mb-0 mt-1">{{ ticket.code }}: {{ ticket.title }}</h3>
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+            <span class="hd-code hd-code-link">{{ ticket.code }}</span>
+            <span class="status-badge status-{{ ticket.status }}">{{ ticket.get_status_display }}</span>
+        </div>
+        <h1 class="hd-page-title">{{ ticket.title }}</h1>
     </div>
-    <span class="badge bg-primary fs-6">{{ ticket.get_status_display }}</span>
 </div>
 
-<div class="row g-4">
-    <!-- Cột trái: Thông tin chi tiết, Kết quả xử lý và Lịch sử -->
-    <div class="col-md-7">
-        <div class="card shadow-sm mb-4">
-            <div class="card-header bg-white fw-semibold">Thông tin yêu cầu</div>
-            <div class="card-body">
-                <p><strong>Danh mục:</strong> {{ ticket.category.name }}</p>
-                <p><strong>Người gửi:</strong> {{ ticket.created_by.username }}</p>
-                <p><strong>Kỹ thuật viên:</strong> {{ ticket.assigned_to.username|default:"Chưa giao" }}</p>
-                <p><strong>Hạn xử lý:</strong> {{ ticket.due_date|date:"d/m/Y"|default:"Chưa đặt" }}</p>
-                <p><strong>Thời gian tạo:</strong> {{ ticket.created_at|date:"d/m/Y H:i" }}</p>
-                <hr>
-                <p class="fw-semibold mb-1">Mô tả sự cố:</p>
-                <div class="bg-light p-3 rounded mb-3">{{ ticket.description|linebreaks }}</div>
+<div class="row g-4 align-items-start">
+    <!-- Cột chính: Mô tả sự cố, Kết quả xử lý và Timeline lịch sử -->
+    <div class="col-lg-8">
+        <div class="card mb-4">
+            <div class="card-header bg-white fw-semibold">Nội dung yêu cầu</div>
+            <div class="card-body p-4">
+                <div class="small fw-semibold text-secondary mb-2">Mô tả sự cố</div>
+                <div class="hd-prose-box{% if ticket.resolution_note %} mb-4{% endif %}">
+                    {{ ticket.description|linebreaks }}
+                </div>
 
                 {% if ticket.resolution_note %}
-                <p class="fw-semibold mb-1">Kết quả xử lý từ kỹ thuật viên:</p>
-                <div class="bg-success-subtle border border-success-subtle p-3 rounded">
+                <div class="small fw-semibold text-success mb-2">Kết quả xử lý từ kỹ thuật viên</div>
+                <div class="hd-resolution-box">
                     {{ ticket.resolution_note|linebreaks }}
                 </div>
                 {% endif %}
             </div>
         </div>
 
-        <div class="card shadow-sm">
-            <div class="card-header bg-white fw-semibold">Lịch sử xử lý</div>
-            <ul class="list-group list-group-flush">
-                {% for item in histories %}
-                <li class="list-group-item">
-                    <div class="d-flex justify-content-between">
-                        <strong>{{ item.action }}</strong>
-                        <small class="text-muted">{{ item.created_at|date:"d/m/Y H:i" }}</small>
-                    </div>
-                    <div class="small text-secondary">
-                        Người thực hiện: {{ item.actor.username }}
-                        {% if item.from_status %}
-                            | {{ item.get_from_status_display }} &rarr; {{ item.get_to_status_display }}
-                        {% else %}
-                            | Trạng thái: {{ item.get_to_status_display }}
+        <div class="card">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <span class="fw-semibold">Lịch sử xử lý</span>
+                <span class="small text-muted">{{ histories|length }} mục</span>
+            </div>
+            <div class="card-body p-4">
+                {% if histories %}
+                <ol class="hd-timeline">
+                    {% for item in histories %}
+                    <li class="hd-timeline-item">
+                        <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2">
+                            <strong class="text-dark">{{ item.action }}</strong>
+                            <small class="text-muted text-nowrap">{{ item.created_at|date:"d/m/Y H:i" }}</small>
+                        </div>
+
+                        <div class="d-flex flex-wrap align-items-center gap-2 small text-secondary mt-1">
+                            <span>Người thực hiện: <strong class="text-dark">{{ item.actor.username }}</strong></span>
+                            <span aria-hidden="true">&middot;</span>
+                            {% if item.from_status %}
+                                <span class="d-inline-flex flex-wrap align-items-center gap-1">
+                                    <span class="status-badge status-{{ item.from_status }}">{{ item.get_from_status_display }}</span>
+                                    <span aria-hidden="true">&rarr;</span>
+                                    <span class="status-badge status-{{ item.to_status }}">{{ item.get_to_status_display }}</span>
+                                </span>
+                            {% else %}
+                                <span class="d-inline-flex align-items-center gap-1">
+                                    <span>Trạng thái:</span>
+                                    <span class="status-badge status-{{ item.to_status }}">{{ item.get_to_status_display }}</span>
+                                </span>
+                            {% endif %}
+                        </div>
+
+                        {% if item.note %}
+                        <div class="hd-timeline-note">
+                            <span class="fw-semibold">Ghi chú:</span> {{ item.note }}
+                        </div>
                         {% endif %}
-                    </div>
-                    {% if item.note %}
-                    <div class="small mt-1 fst-italic">Ghi chú: {{ item.note }}</div>
-                    {% endif %}
-                </li>
-                {% empty %}
-                <li class="list-group-item text-muted text-center">Chưa có lịch sử.</li>
-                {% endfor %}
-            </ul>
+                    </li>
+                    {% endfor %}
+                </ol>
+                {% else %}
+                <p class="text-muted text-center mb-0 py-2 small">Chưa có lịch sử.</p>
+                {% endif %}
+            </div>
         </div>
     </div>
 
-    <!-- Cột phải: Khung thao tác hiển thị đúng theo vai trò và trạng thái -->
-    <div class="col-md-5">
-        <div class="card shadow-sm">
+    <!-- Cột phụ: Thông tin metadata và Khung thao tác theo vai trò -->
+    <div class="col-lg-4">
+        <div class="card mb-4">
+            <div class="card-header bg-white fw-semibold">Thông tin phiếu</div>
+            <div class="card-body p-4">
+                <dl class="hd-meta-list">
+                    <div class="hd-meta-row">
+                        <dt>Mã phiếu</dt>
+                        <dd class="hd-code">{{ ticket.code }}</dd>
+                    </div>
+                    <div class="hd-meta-row">
+                        <dt>Trạng thái</dt>
+                        <dd>
+                            <span class="status-badge status-{{ ticket.status }}">{{ ticket.get_status_display }}</span>
+                        </dd>
+                    </div>
+                    <div class="hd-meta-row">
+                        <dt>Danh mục</dt>
+                        <dd>{{ ticket.category.name }}</dd>
+                    </div>
+                    <div class="hd-meta-row">
+                        <dt>Người gửi</dt>
+                        <dd>{{ ticket.created_by.username }}</dd>
+                    </div>
+                    <div class="hd-meta-row">
+                        <dt>Kỹ thuật viên</dt>
+                        <dd>
+                            {% if ticket.assigned_to %}
+                                {{ ticket.assigned_to.username }}
+                            {% else %}
+                                <span class="text-muted fw-normal">Chưa giao</span>
+                            {% endif %}
+                        </dd>
+                    </div>
+                    <div class="hd-meta-row">
+                        <dt>Hạn xử lý</dt>
+                        <dd>{{ ticket.due_date|date:"d/m/Y"|default:"Chưa đặt" }}</dd>
+                    </div>
+                    <div class="hd-meta-row">
+                        <dt>Thời gian tạo</dt>
+                        <dd>{{ ticket.created_at|date:"d/m/Y H:i" }}</dd>
+                    </div>
+                </dl>
+            </div>
+        </div>
+
+        <div class="card">
             <div class="card-header bg-white fw-semibold">Thao tác xử lý</div>
-            <div class="card-body">
+            <div class="card-body p-4">
                 {% if is_closed %}
-                    <div class="alert alert-secondary mb-0 small">
+                    <div class="alert alert-secondary hd-alert mb-0">
                         Yêu cầu này đã <strong>Đóng</strong> và không thể cập nhật thêm.
                     </div>
 
                 {% elif review_form %}
                     <!-- Dành cho Người gửi xác nhận khi yêu cầu đã được giải quyết -->
-                    <p class="small text-muted">
+                    <p class="small text-muted mb-3">
                         Kỹ thuật viên đã báo hoàn thành yêu cầu này. Vui lòng kiểm tra kết quả và xác nhận:
                     </p>
                     <form method="post">
                         {% csrf_token %}
-                        <div class="mb-3">
+                        <div class="mb-3 hd-field{% if review_form.reason.errors %} is-invalid{% endif %}">
                             <label for="{{ review_form.reason.id_for_label }}" class="form-label fw-semibold">
                                 {{ review_form.reason.label }}
                             </label>
                             {{ review_form.reason }}
                             {% if review_form.reason.errors %}
-                                <div class="text-danger small mt-1">
+                                <div class="hd-field-error" role="alert">
                                     {{ review_form.reason.errors|striptags }}
                                 </div>
                             {% endif %}
                         </div>
 
                         {% if review_form.decision.errors %}
-                        <div class="text-danger small mb-2">
+                        <div class="hd-field-error mb-3" role="alert">
                             {{ review_form.decision.errors|striptags }}
                         </div>
                         {% endif %}
@@ -113,13 +179,13 @@
                     <form method="post" novalidate>
                         {% csrf_token %}
                         {% for field in tech_form %}
-                        <div class="mb-3">
+                        <div class="mb-3 hd-field{% if field.errors %} is-invalid{% endif %}">
                             <label for="{{ field.id_for_label }}" class="form-label fw-semibold">
                                 {{ field.label }}
                             </label>
                             {{ field }}
                             {% if field.errors %}
-                                <div class="text-danger small mt-1">{{ field.errors|striptags }}</div>
+                                <div class="hd-field-error" role="alert">{{ field.errors|striptags }}</div>
                             {% endif %}
                         </div>
                         {% endfor %}
@@ -131,7 +197,7 @@
                     <form method="post" novalidate>
                         {% csrf_token %}
                         {% for field in manager_form %}
-                        <div class="mb-3">
+                        <div class="mb-3 hd-field{% if field.errors %} is-invalid{% endif %}">
                             <label for="{{ field.id_for_label }}" class="form-label fw-semibold">
                                 {{ field.label }}
                                 {% if field.field.required %}
@@ -140,7 +206,7 @@
                             </label>
                             {{ field }}
                             {% if field.errors %}
-                                <div class="text-danger small mt-1">{{ field.errors|striptags }}</div>
+                                <div class="hd-field-error" role="alert">{{ field.errors|striptags }}</div>
                             {% endif %}
                         </div>
                         {% endfor %}
