@@ -3,43 +3,83 @@
 {% block title %}Thông báo - IT Helpdesk{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <h3 class="mb-0">Thông báo của bạn</h3>
+<div class="hd-page-header">
+    <div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <h1 class="hd-page-title">Thông báo của bạn</h1>
+            {% if unread_notifications_count > 0 %}
+                <span class="hd-notif-count">
+                    {{ unread_notifications_count }}
+                    <span class="visually-hidden"> thông báo chưa đọc</span>
+                </span>
+            {% endif %}
+        </div>
+        <p class="hd-page-subtitle">
+            {% if unread_notifications_count > 0 %}
+                Bạn có {{ unread_notifications_count }} thông báo chưa đọc. Nhấn vào từng mục để xem chi tiết yêu cầu.
+            {% else %}
+                Tất cả thông báo đã được đọc.
+            {% endif %}
+        </p>
+    </div>
 
     <!-- Chỉ hiện nút đánh dấu tất cả khi còn thông báo chưa đọc -->
     {% if unread_notifications_count > 0 %}
     <form method="post" action="{% url 'notification_mark_all_read' %}" class="m-0">
         {% csrf_token %}
-        <button type="submit" class="btn btn-outline-primary btn-sm">
-            Đánh dấu tất cả đã đọc
+        <button type="submit" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-2">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="20 6 9 17 4 12"/>
+            </svg>
+            <span>Đánh dấu tất cả đã đọc</span>
         </button>
     </form>
     {% endif %}
 </div>
 
-<div class="card shadow-sm">
-    <div class="list-group list-group-flush">
+<div class="card overflow-hidden">
+    {% if notifications %}
+    <div>
         {% for item in notifications %}
-        <!-- Bấm vào từng dòng sẽ gọi notification_read để đánh dấu đã đọc rồi mở phiếu -->
+        <!-- Bấm vào từng dòng gọi GET tới notification_read để đánh dấu đã đọc rồi mở phiếu (TC08) -->
         <a
             href="{% url 'notification_read' item.pk %}"
-            class="list-group-item list-group-item-action {% if not item.is_read %}bg-light fw-semibold{% endif %}"
+            class="hd-notif-item flex-column flex-sm-row{% if not item.is_read %} is-unread{% endif %}"
         >
-            <div class="d-flex justify-content-between align-items-center">
+            <div class="d-flex align-items-start gap-3">
+                <span class="hd-notif-dot{% if item.is_read %} is-read{% endif %}" aria-hidden="true"></span>
                 <div>
-                    {% if not item.is_read %}
-                        <span class="badge bg-danger me-1">Mới</span>
+                    <div>
+                        {% if not item.is_read %}
+                            <span class="hd-notif-pill-new me-1">Mới</span>
+                        {% endif %}
+                        <span class="{% if not item.is_read %}fw-semibold text-dark{% endif %}">{{ item.message }}</span>
+                    </div>
+                    {% if item.ticket %}
+                    <div class="small text-muted mt-1">
+                        <span class="hd-code">{{ item.ticket.code }}</span>
+                        <span aria-hidden="true">&middot;</span>
+                        <span>{{ item.ticket.title }}</span>
+                    </div>
                     {% endif %}
-                    {{ item.message }}
                 </div>
-                <small class="text-muted ms-3">{{ item.created_at|date:"d/m/Y H:i" }}</small>
             </div>
+            <time class="hd-notif-time ps-4 ps-sm-0">{{ item.created_at|date:"d/m/Y H:i" }}</time>
         </a>
-        {% empty %}
-        <div class="list-group-item text-center text-muted py-4">
-            Bạn chưa có thông báo nào.
-        </div>
         {% endfor %}
     </div>
+    {% else %}
+    <div class="hd-empty-state">
+        <div class="hd-empty-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+            </svg>
+        </div>
+        <p class="fw-semibold text-dark mb-1">Bạn chưa có thông báo nào.</p>
+        <p class="small mb-3">Khi yêu cầu được phân công hoặc cập nhật trạng thái, thông báo sẽ hiển thị tại đây.</p>
+        <a href="{% url 'ticket_list' %}" class="btn btn-outline-secondary btn-sm">Xem danh sách yêu cầu</a>
+    </div>
+    {% endif %}
 </div>
 {% endblock %}

@@ -3,135 +3,211 @@
 {% block title %}Thống kê tổng quan - IT Helpdesk{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
+<div class="hd-page-header">
     <div>
-        <h3 class="mb-0">Thống kê tổng quan (Dashboard)</h3>
-        <small class="text-muted">Ngày hiện tại: {{ today|date:"d/m/Y" }}</small>
+        <h1 class="hd-page-title">Thống kê tổng quan</h1>
+        <p class="hd-page-subtitle">
+            Ngày hiện tại: {{ today|date:"d/m/Y" }}
+            {% if date_from or date_to %}
+                &middot; Khoảng lọc: {{ date_from|default:"..." }} &rarr; {{ date_to|default:"..." }}
+            {% endif %}
+        </p>
     </div>
-    <a href="{% url 'ticket_list' %}" class="btn btn-outline-primary btn-sm">
-        &larr; Danh sách yêu cầu
+    <a href="{% url 'ticket_list' %}" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1">
+        <span aria-hidden="true">&larr;</span>
+        <span>Danh sách yêu cầu</span>
     </a>
 </div>
 
 <!-- Bộ lọc thống kê theo khoảng thời gian tạo yêu cầu -->
-<div class="card shadow-sm mb-4">
+<div class="card mb-4">
     <div class="card-body">
-        <form method="get" class="row g-2 align-items-end">
-            <div class="col-md-4">
-                <label for="id_date_from" class="form-label small fw-semibold mb-1">Từ ngày</label>
+        <form method="get" class="row g-2 g-md-3 align-items-end">
+            <div class="col-12 col-sm-6 col-md-4">
+                <label for="id_date_from" class="form-label fw-semibold mb-1">Từ ngày</label>
                 <input
                     type="date"
                     name="date_from"
                     id="id_date_from"
                     value="{{ date_from }}"
-                    class="form-control"
+                    class="form-control{% if date_error %} is-invalid{% endif %}"
                 >
             </div>
-            <div class="col-md-4">
-                <label for="id_date_to" class="form-label small fw-semibold mb-1">Đến ngày</label>
+            <div class="col-12 col-sm-6 col-md-4">
+                <label for="id_date_to" class="form-label fw-semibold mb-1">Đến ngày</label>
                 <input
                     type="date"
                     name="date_to"
                     id="id_date_to"
                     value="{{ date_to }}"
-                    class="form-control"
+                    class="form-control{% if date_error %} is-invalid{% endif %}"
                 >
             </div>
-            <div class="col-md-4 d-flex gap-2">
-                <button type="submit" class="btn btn-primary w-100">Lọc theo thời gian</button>
+            <div class="col-12 col-md-4 d-flex gap-2">
+                <button type="submit" class="btn btn-primary flex-grow-1">Lọc theo thời gian</button>
                 <a href="{% url 'dashboard' %}" class="btn btn-outline-secondary">Xóa lọc</a>
             </div>
         </form>
 
         {% if date_error %}
-        <div class="alert alert-warning py-2 small mt-2 mb-0">{{ date_error }}</div>
+        <div class="alert alert-warning hd-alert d-flex align-items-center gap-2 mt-3 mb-0" role="alert" aria-live="assertive">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="flex-shrink-0">
+                <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+                <line x1="12" y1="9" x2="12" y2="13"/>
+                <line x1="12" y1="17" x2="12.01" y2="17"/>
+            </svg>
+            <span>{{ date_error }}</span>
+        </div>
         {% endif %}
     </div>
 </div>
 
-<!-- Hàng 1: Tổng số và đủ 5 trạng thái riêng lẻ (khớp AC07 / TC09) -->
+<!-- Hàng 1: KPI tổng số và đủ 5 trạng thái riêng lẻ (khớp AC07 / TC09) -->
 <div class="row g-3 mb-4">
-    <div class="col-6 col-md-4 col-lg-2">
-        <div class="card shadow-sm border-start border-primary border-4 h-100">
-            <div class="card-body">
-                <div class="text-muted small">Tổng yêu cầu</div>
-                <div class="fs-2 fw-bold text-primary">{{ stats.total }}</div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="hd-kpi-card is-primary">
+            <div>
+                <div class="hd-kpi-label mb-2">Tổng yêu cầu</div>
+                <div class="hd-kpi-value">{{ stats.total }}</div>
+            </div>
+            <div class="hd-kpi-sub">
+                {% if date_from or date_to %}Trong khoảng lọc{% else %}Toàn bộ hệ thống{% endif %}
             </div>
         </div>
     </div>
 
-    <div class="col-6 col-md-4 col-lg-2">
-        <div class="card shadow-sm border-start border-secondary border-4 h-100">
-            <div class="card-body">
-                <div class="text-muted small">Mới tạo</div>
-                <div class="fs-2 fw-bold text-secondary">{{ stats.new }}</div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="hd-kpi-card">
+            <div>
+                <div class="mb-2"><span class="status-badge status-NEW">Mới tạo</span></div>
+                <div class="hd-kpi-value">{{ stats.new }}</div>
+            </div>
+            <div>
+                <div class="hd-bar-track mb-1" aria-hidden="true">
+                    <div class="hd-bar-fill hd-bar-NEW" style="width: {% if stats.total > 0 %}{% widthratio stats.new stats.total 100 %}{% else %}0{% endif %}%"></div>
+                </div>
+                <div class="hd-kpi-sub">{% if stats.total > 0 %}{% widthratio stats.new stats.total 100 %}{% else %}0{% endif %}% tổng số</div>
             </div>
         </div>
     </div>
 
-    <div class="col-6 col-md-4 col-lg-2">
-        <div class="card shadow-sm border-start border-warning border-4 h-100">
-            <div class="card-body">
-                <div class="text-muted small">Đã phân công</div>
-                <div class="fs-2 fw-bold text-warning">{{ stats.assigned }}</div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="hd-kpi-card">
+            <div>
+                <div class="mb-2"><span class="status-badge status-ASSIGNED">Đã phân công</span></div>
+                <div class="hd-kpi-value">{{ stats.assigned }}</div>
+            </div>
+            <div>
+                <div class="hd-bar-track mb-1" aria-hidden="true">
+                    <div class="hd-bar-fill hd-bar-ASSIGNED" style="width: {% if stats.total > 0 %}{% widthratio stats.assigned stats.total 100 %}{% else %}0{% endif %}%"></div>
+                </div>
+                <div class="hd-kpi-sub">{% if stats.total > 0 %}{% widthratio stats.assigned stats.total 100 %}{% else %}0{% endif %}% tổng số</div>
             </div>
         </div>
     </div>
 
-    <div class="col-6 col-md-4 col-lg-2">
-        <div class="card shadow-sm border-start border-info border-4 h-100">
-            <div class="card-body">
-                <div class="text-muted small">Đang xử lý</div>
-                <div class="fs-2 fw-bold text-info">{{ stats.in_progress }}</div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="hd-kpi-card">
+            <div>
+                <div class="mb-2"><span class="status-badge status-IN_PROGRESS">Đang xử lý</span></div>
+                <div class="hd-kpi-value">{{ stats.in_progress }}</div>
+            </div>
+            <div>
+                <div class="hd-bar-track mb-1" aria-hidden="true">
+                    <div class="hd-bar-fill hd-bar-IN_PROGRESS" style="width: {% if stats.total > 0 %}{% widthratio stats.in_progress stats.total 100 %}{% else %}0{% endif %}%"></div>
+                </div>
+                <div class="hd-kpi-sub">{% if stats.total > 0 %}{% widthratio stats.in_progress stats.total 100 %}{% else %}0{% endif %}% tổng số</div>
             </div>
         </div>
     </div>
 
-    <div class="col-6 col-md-4 col-lg-2">
-        <div class="card shadow-sm border-start border-success border-4 h-100">
-            <div class="card-body">
-                <div class="text-muted small">Đã giải quyết</div>
-                <div class="fs-2 fw-bold text-success">{{ stats.resolved }}</div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="hd-kpi-card">
+            <div>
+                <div class="mb-2"><span class="status-badge status-RESOLVED">Đã giải quyết</span></div>
+                <div class="hd-kpi-value">{{ stats.resolved }}</div>
+            </div>
+            <div>
+                <div class="hd-bar-track mb-1" aria-hidden="true">
+                    <div class="hd-bar-fill hd-bar-RESOLVED" style="width: {% if stats.total > 0 %}{% widthratio stats.resolved stats.total 100 %}{% else %}0{% endif %}%"></div>
+                </div>
+                <div class="hd-kpi-sub">{% if stats.total > 0 %}{% widthratio stats.resolved stats.total 100 %}{% else %}0{% endif %}% tổng số</div>
             </div>
         </div>
     </div>
 
-    <div class="col-6 col-md-4 col-lg-2">
-        <div class="card shadow-sm border-start border-dark border-4 h-100">
-            <div class="card-body">
-                <div class="text-muted small">Đã đóng</div>
-                <div class="fs-2 fw-bold text-dark">{{ stats.closed }}</div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="hd-kpi-card">
+            <div>
+                <div class="mb-2"><span class="status-badge status-CLOSED">Đã đóng</span></div>
+                <div class="hd-kpi-value">{{ stats.closed }}</div>
+            </div>
+            <div>
+                <div class="hd-bar-track mb-1" aria-hidden="true">
+                    <div class="hd-bar-fill hd-bar-CLOSED" style="width: {% if stats.total > 0 %}{% widthratio stats.closed stats.total 100 %}{% else %}0{% endif %}%"></div>
+                </div>
+                <div class="hd-kpi-sub">{% if stats.total > 0 %}{% widthratio stats.closed stats.total 100 %}{% else %}0{% endif %}% tổng số</div>
             </div>
         </div>
     </div>
 </div>
 
+{% if stats.total == 0 %}
+<div class="card mb-4">
+    <div class="hd-empty-state">
+        <div class="hd-empty-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                <line x1="16" y1="2" x2="16" y2="6"/>
+                <line x1="8" y1="2" x2="8" y2="6"/>
+                <line x1="3" y1="10" x2="21" y2="10"/>
+            </svg>
+        </div>
+        <p class="fw-semibold text-dark mb-1">Không có dữ liệu yêu cầu trong khoảng thời gian này.</p>
+        <p class="small mb-3">
+            {% if date_from or date_to %}
+                Thử mở rộng khoảng ngày hoặc xóa bộ lọc để xem thống kê toàn bộ hệ thống.
+            {% else %}
+                Hệ thống chưa ghi nhận yêu cầu hỗ trợ nào để thống kê.
+            {% endif %}
+        </p>
+        {% if date_from or date_to %}
+            <a href="{% url 'dashboard' %}" class="btn btn-outline-secondary btn-sm">Xóa lọc thời gian</a>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+
 <!-- Hàng 2: Thống kê theo Danh mục và Kỹ thuật viên -->
 <div class="row g-4 mb-4">
-    <div class="col-md-5">
-        <div class="card shadow-sm h-100">
+    <div class="col-lg-5">
+        <div class="card h-100 overflow-hidden">
             <div class="card-header bg-white fw-semibold">Yêu cầu theo Danh mục</div>
             <div class="table-responsive">
-                <table class="table table-sm table-hover align-middle mb-0">
-                    <thead class="table-light">
+                <table class="table hd-table align-middle mb-0">
+                    <thead>
                         <tr>
-                            <th>Mã</th>
-                            <th>Tên danh mục</th>
-                            <th class="text-end">Số lượng</th>
+                            <th scope="col">Mã</th>
+                            <th scope="col">Tên danh mục</th>
+                            <th scope="col" style="min-width: 6.5rem;">Tỷ lệ</th>
+                            <th scope="col" class="text-end">SL</th>
                         </tr>
                     </thead>
                     <tbody>
                         {% for cat in by_category %}
                         <tr>
-                            <td class="fw-semibold">{{ cat.code }}</td>
-                            <td>{{ cat.name }}</td>
-                            <td class="text-end">
-                                <span class="badge bg-primary rounded-pill">{{ cat.ticket_count }}</span>
+                            <td class="hd-code text-secondary">{{ cat.code }}</td>
+                            <td class="fw-medium">{{ cat.name }}</td>
+                            <td>
+                                <div class="hd-bar-track" aria-hidden="true">
+                                    <div class="hd-bar-fill" style="width: {% if stats.total > 0 %}{% widthratio cat.ticket_count stats.total 100 %}{% else %}0{% endif %}%"></div>
+                                </div>
                             </td>
+                            <td class="text-end fw-bold">{{ cat.ticket_count }}</td>
                         </tr>
                         {% empty %}
                         <tr>
-                            <td colspan="3" class="text-center text-muted py-3">Chưa có danh mục nào.</td>
+                            <td colspan="4" class="text-center text-muted py-4">Chưa có danh mục nào.</td>
                         </tr>
                         {% endfor %}
                     </tbody>
@@ -140,34 +216,43 @@
         </div>
     </div>
 
-    <div class="col-md-7">
-        <div class="card shadow-sm h-100">
+    <div class="col-lg-7">
+        <div class="card h-100 overflow-hidden">
             <div class="card-header bg-white fw-semibold">Khối lượng công việc Kỹ thuật viên</div>
             <div class="table-responsive">
-                <table class="table table-sm table-hover align-middle mb-0">
-                    <thead class="table-light">
+                <table class="table hd-table align-middle mb-0">
+                    <thead>
                         <tr>
-                            <th>Tài khoản</th>
-                            <th class="text-center">Đang xử lý</th>
-                            <th class="text-center">Đã xong</th>
-                            <th class="text-center">Tổng được giao</th>
+                            <th scope="col">Tài khoản</th>
+                            <th scope="col" class="text-center">Đang mở</th>
+                            <th scope="col" class="text-center">Đã xong</th>
+                            <th scope="col" style="min-width: 7rem;">Hoàn thành</th>
+                            <th scope="col" class="text-end">Tổng giao</th>
                         </tr>
                     </thead>
                     <tbody>
                         {% for tech in by_tech %}
                         <tr>
-                            <td class="fw-semibold">{{ tech.username }}</td>
+                            <td class="fw-semibold text-dark">{{ tech.username }}</td>
                             <td class="text-center">
-                                <span class="badge bg-warning text-dark">{{ tech.open_assigned }}</span>
+                                <span class="status-badge status-IN_PROGRESS">{{ tech.open_assigned }}</span>
                             </td>
                             <td class="text-center">
-                                <span class="badge bg-success">{{ tech.done_assigned }}</span>
+                                <span class="status-badge status-RESOLVED">{{ tech.done_assigned }}</span>
                             </td>
-                            <td class="text-center fw-bold">{{ tech.total_assigned }}</td>
+                            <td>
+                                <div class="d-flex align-items-center gap-2">
+                                    <div class="hd-bar-track" aria-hidden="true">
+                                        <div class="hd-bar-fill hd-bar-success" style="width: {% if tech.total_assigned > 0 %}{% widthratio tech.done_assigned tech.total_assigned 100 %}{% else %}0{% endif %}%"></div>
+                                    </div>
+                                    <span class="hd-kpi-sub text-nowrap">{% if tech.total_assigned > 0 %}{% widthratio tech.done_assigned tech.total_assigned 100 %}{% else %}0{% endif %}%</span>
+                                </div>
+                            </td>
+                            <td class="text-end fw-bold">{{ tech.total_assigned }}</td>
                         </tr>
                         {% empty %}
                         <tr>
-                            <td colspan="4" class="text-center text-muted py-3">Chưa có kỹ thuật viên nào.</td>
+                            <td colspan="5" class="text-center text-muted py-4">Chưa có kỹ thuật viên nào.</td>
                         </tr>
                         {% endfor %}
                     </tbody>
@@ -178,39 +263,58 @@
 </div>
 
 <!-- Hàng 3: Cảnh báo yêu cầu quá hạn xử lý -->
-<div class="card shadow-sm border-danger">
-    <div class="card-header bg-danger text-white fw-semibold">
-        Yêu cầu quá hạn xử lý ({{ overdue_tickets|length }})
+<div class="card hd-card-danger overflow-hidden">
+    <div class="card-header hd-card-header-danger d-flex justify-content-between align-items-center">
+        <span class="fw-semibold d-inline-flex align-items-center gap-2">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"/>
+                <polyline points="12 6 12 12 16 14"/>
+            </svg>
+            <span>Yêu cầu quá hạn xử lý</span>
+        </span>
+        <span class="hd-notif-count">{{ overdue_tickets|length }}</span>
     </div>
     <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
-            <thead class="table-light">
+        <table class="table hd-table align-middle mb-0">
+            <thead>
                 <tr>
-                    <th>Mã</th>
-                    <th>Tiêu đề</th>
-                    <th>Danh mục</th>
-                    <th>Kỹ thuật viên</th>
-                    <th>Trạng thái</th>
-                    <th>Hạn xử lý</th>
+                    <th scope="col">Mã</th>
+                    <th scope="col">Tiêu đề</th>
+                    <th scope="col">Danh mục</th>
+                    <th scope="col">Kỹ thuật viên</th>
+                    <th scope="col">Trạng thái</th>
+                    <th scope="col">Hạn xử lý</th>
                 </tr>
             </thead>
             <tbody>
                 {% for ticket in overdue_tickets %}
                 <tr>
-                    <td class="fw-bold">
-                        <a href="{% url 'ticket_detail' ticket.pk %}" class="text-decoration-none">
+                    <td>
+                        <a href="{% url 'ticket_detail' ticket.pk %}" class="hd-code hd-code-link">
                             {{ ticket.code }}
                         </a>
                     </td>
-                    <td>{{ ticket.title }}</td>
-                    <td>{{ ticket.category.name }}</td>
-                    <td>{{ ticket.assigned_to.username|default:"Chưa giao" }}</td>
-                    <td><span class="badge bg-secondary">{{ ticket.get_status_display }}</span></td>
-                    <td class="text-danger fw-semibold">{{ ticket.due_date|date:"d/m/Y" }}</td>
+                    <td>
+                        <a href="{% url 'ticket_detail' ticket.pk %}" class="hd-table-title">
+                            {{ ticket.title }}
+                        </a>
+                    </td>
+                    <td class="text-secondary">{{ ticket.category.name }}</td>
+                    <td>
+                        {% if ticket.assigned_to %}
+                            {{ ticket.assigned_to.username }}
+                        {% else %}
+                            <span class="text-muted">Chưa giao</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <span class="status-badge status-{{ ticket.status }}">{{ ticket.get_status_display }}</span>
+                    </td>
+                    <td class="text-danger fw-semibold text-nowrap">{{ ticket.due_date|date:"d/m/Y" }}</td>
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="6" class="text-center text-success py-3">
+                    <td colspan="6" class="text-center text-success fw-medium py-4">
                         Tuyệt vời! Hiện không có yêu cầu nào bị quá hạn xử lý.
                     </td>
                 </tr>
