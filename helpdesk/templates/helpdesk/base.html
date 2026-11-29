@@ -49,7 +49,7 @@
     <main class="container">
         {% if messages %}
             {% for message in messages %}
-                <div class="alert alert-success">{{ message }}</div>
+                <div class="alert alert-{% if message.level_tag == 'error' %}danger{% elif message.level_tag == 'debug' %}secondary{% else %}{{ message.level_tag|default:'info' }}{% endif %}">{{ message }}</div>
             {% endfor %}
         {% endif %}
         {% block content %}{% endblock %}

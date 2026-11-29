@@ -1,6 +1,7 @@
 from datetime import timedelta
 
-from django.core.management.base import BaseCommand
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
@@ -18,6 +19,11 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        if options['reset'] and not settings.DEBUG:
+            raise CommandError(
+                'Không cho phép chạy --reset khi DEBUG=False để bảo vệ dữ liệu vận hành.'
+            )
+
         with transaction.atomic():
             # 1. Tạo 5 tài khoản demo (2 nhân viên, 2 kỹ thuật viên, 1 quản lý)
             demo_users_spec = [

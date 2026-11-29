@@ -1,5 +1,7 @@
+import uuid
+
 from django.contrib.auth.models import AbstractUser
-from django.db import models
+from django.db import models, transaction
 
 class User(AbstractUser):
     """
@@ -79,15 +81,24 @@ class Ticket(models.Model):
     due_date = models.DateField(null=True, blank=True, verbose_name='Hạn xử lý')
     resolution_note = models.TextField(blank=True, verbose_name='Kết quả xử lý')
     # auto_now_add=True tự động lấy thời gian hiện tại lúc bản ghi được tạo lần đâu
-    created_at = models.DateTimeField(auto_now_add=True, verbose_name='Thời gian tạo')
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+        db_index=True,
+        verbose_name='Thời gian tạo',
+    )
 
     def save(self, *args, **kwargs):
-        # lưu lần 1 để Database cấp số id tự tăng
-        super().save(*args, **kwargs)
-        # dựa vào id vừa có để sinh mã duy nhất dạng HD-001
-        if not self.code:
+        # Dùng mã tạm duy nhất trong cùng transaction để tránh đụng unique khi tạo đồng thời
+        if not self.pk and not self.code:
+            with transaction.atomic():
+                self.code = f'TMP-{uuid.uuid4().hex[:12]}'
+                super().save(*args, **kwargs)
+                self.code = f'HD-{self.id:03d}'
+                super().save(update_fields=['code'])
+            return
+        if self.pk and not self.code:
             self.code = f'HD-{self.id:03d}'
-            super().save(update_fields=['code'])
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f'{self.code} - {self.title}'
@@ -108,8 +119,17 @@ class TicketHistory(models.Model):
         verbose_name='Người thực hiện',
     )
     action = models.CharField(max_length=100, verbose_name='Hành động')
-    from_status = models.CharField(max_length=20, blank=True, verbose_name='Trạng thái trước')
-    to_status = models.CharField(max_length=20, verbose_name='Trạng thái sau')
+    from_status = models.CharField(
+        max_length=20,
+        choices=Ticket.Status.choices,
+        blank=True,
+        verbose_name='Trạng thái trước',
+    )
+    to_status = models.CharField(
+        max_length=20,
+        choices=Ticket.Status.choices,
+        verbose_name='Trạng thái sau',
+    )
     note = models.TextField(blank=True, verbose_name='Ghi chú')
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='Thời gian')
 

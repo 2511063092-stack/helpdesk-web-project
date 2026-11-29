@@ -47,9 +47,9 @@
                     <div class="small text-secondary">
                         Người thực hiện: {{ item.actor.username }}
                         {% if item.from_status %}
-                            | {{ item.from_status }} &rarr; {{ item.to_status }}
+                            | {{ item.get_from_status_display }} &rarr; {{ item.get_to_status_display }}
                         {% else %}
-                            | Trạng thái: {{ item.to_status }}
+                            | Trạng thái: {{ item.get_to_status_display }}
                         {% endif %}
                     </div>
                     {% if item.note %}
@@ -91,6 +91,12 @@
                                 </div>
                             {% endif %}
                         </div>
+
+                        {% if review_form.decision.errors %}
+                        <div class="text-danger small mb-2">
+                            {{ review_form.decision.errors|striptags }}
+                        </div>
+                        {% endif %}
 
                         <div class="d-grid gap-2">
                             <button type="submit" name="decision" value="close" class="btn btn-success">

@@ -12,6 +12,8 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 
 from pathlib import Path
 import os
+import sys
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 # xác định thư mục gốc của dự án
@@ -24,11 +26,18 @@ load_dotenv(BASE_DIR / '.env')
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
-# Lấy khóa từ file .env 
-SECRET_KEY = os.getenv('SECRET_KEY', 'fallback-dev-key')
-
 # os.getenv trả về string, so sánh == 'True' -> đổi thành Boolean
 DEBUG = os.getenv('DEBUG', 'False') == 'True'
+
+# Lấy khóa từ file .env; chặn khởi chạy production nếu thiếu hoặc dùng khóa mẫu
+SECRET_KEY = os.getenv('SECRET_KEY', '').strip()
+_INSECURE_SECRET_KEYS = {'', 'fallback-dev-key', 'thay-bang-khoa-bi-mat-ngau-nhien'}
+if SECRET_KEY in _INSECURE_SECRET_KEYS:
+    if not DEBUG and 'test' not in sys.argv:
+        raise ImproperlyConfigured(
+            'SECRET_KEY phải được cấu hình bằng khóa bí mật ngẫu nhiên trong .env khi DEBUG=False.'
+        )
+    SECRET_KEY = SECRET_KEY or 'fallback-dev-key'
 
 ALLOWED_HOSTS = [
     host.strip()
@@ -158,8 +167,10 @@ LOGGING = {
     'handlers': {
         'error_file': {
             'level': 'ERROR',
-            'class': 'logging.FileHandler',
+            'class': 'logging.handlers.RotatingFileHandler',
             'filename': LOG_DIR / 'error.log',
+            'maxBytes': 5 * 1024 * 1024,
+            'backupCount': 3,
             'encoding': 'utf-8',
             'formatter': 'verbose',
         },

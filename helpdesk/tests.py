@@ -93,6 +93,19 @@ class HelpdeskFullSpecificationTests(TestCase):
         res_list = self.client.get(reverse('ticket_list'))
         self.assertNotIn(other_ticket, res_list.context['tickets'])
 
+        # Nhân viên cũng bị chặn 403 khi cố POST cập nhật phiếu Mới tạo của chính mình
+        own_ticket = Ticket.objects.create(
+            title='Lỗi bàn phím',
+            description='Liệt phím Enter',
+            category=self.cat_pc,
+            created_by=self.nv1,
+        )
+        res_post_own = self.client.post(
+            reverse('ticket_detail', args=[own_ticket.pk]),
+            {'assigned_to': self.ktv1.id, 'status': Ticket.Status.ASSIGNED},
+        )
+        self.assertEqual(res_post_own.status_code, 403)
+
     def test_tc04_manager_assign_active_tech_and_reject_inactive(self):
         """TC04 (AC03): Quản lý chỉ phân công được KTV đang hoạt động; lưu phân công + lịch sử + thông báo."""
         inactive_tech = User.objects.create_user(
@@ -205,7 +218,11 @@ class HelpdeskFullSpecificationTests(TestCase):
         ticket.refresh_from_db()
         self.assertEqual(ticket.status, Ticket.Status.IN_PROGRESS)
 
-        self.client.post(detail_url, {'status': Ticket.Status.RESOLVED, 'resolution_note': '   '})
+        res_blank_note = self.client.post(
+            detail_url, {'status': Ticket.Status.RESOLVED, 'resolution_note': '   '}
+        )
+        self.assertEqual(res_blank_note.status_code, 200)
+        self.assertEqual(res_blank_note.context['ticket'].status, Ticket.Status.IN_PROGRESS)
         ticket.refresh_from_db()
         self.assertEqual(ticket.status, Ticket.Status.IN_PROGRESS)
 
@@ -239,18 +256,23 @@ class HelpdeskFullSpecificationTests(TestCase):
         ticket.refresh_from_db()
         self.assertEqual(ticket.status, Ticket.Status.RESOLVED)
 
-        # Ghi rõ lý do xử lý lại -> quay về Đang xử lý và gửi thông báo cho ktv1
+        # Ghi rõ lý do xử lý lại (kể cả lý do dài > 255 ký tự) -> quay về Đang xử lý và cắt gọn thông báo
+        long_reason = 'Một số file cũ vẫn còn lỗi font. ' + ('Chi tiết bổ sung ' * 20)
         res_reopen = self.client.post(
             detail_url,
-            {'decision': 'reopen', 'reason': 'Một số file cũ vẫn còn lỗi font'},
+            {'decision': 'reopen', 'reason': long_reason},
         )
         self.assertRedirects(res_reopen, detail_url)
         ticket.refresh_from_db()
         self.assertEqual(ticket.status, Ticket.Status.IN_PROGRESS)
-        self.assertTrue(
-            Notification.objects.filter(
-                recipient=self.ktv1, ticket=ticket, message__icontains='xử lý lại'
-            ).exists()
+        reopen_notif = Notification.objects.filter(
+            recipient=self.ktv1, ticket=ticket, message__icontains='xử lý lại'
+        ).first()
+        self.assertIsNotNone(reopen_notif)
+        self.assertLessEqual(len(reopen_notif.message), 255)
+        self.assertEqual(
+            TicketHistory.objects.filter(ticket=ticket).latest('id').note,
+            long_reason.strip(),
         )
 
         # KTV xử lý lại xong chuyển sang Đã giải quyết
@@ -320,8 +342,10 @@ class HelpdeskFullSpecificationTests(TestCase):
                 status=st,
             )
 
-        # Nhân viên không được xem Dashboard
+        # Nhân viên và Kỹ thuật viên không được xem Dashboard
         self.client.force_login(self.nv1)
+        self.assertEqual(self.client.get(reverse('dashboard')).status_code, 403)
+        self.client.force_login(self.ktv1)
         self.assertEqual(self.client.get(reverse('dashboard')).status_code, 403)
 
         # Quản lý xem Dashboard khớp đúng 10 phiếu (3-2-2-2-1)
@@ -340,6 +364,10 @@ class HelpdeskFullSpecificationTests(TestCase):
         tomorrow = (timezone.localdate() + timedelta(days=1)).isoformat()
         res_filtered = self.client.get(reverse('dashboard'), {'date_from': tomorrow})
         self.assertEqual(res_filtered.context['stats']['total'], 0)
+
+        # Truyền ngày sai định dạng -> hiển thị thông báo lỗi date_error
+        res_bad_date = self.client.get(reverse('dashboard'), {'date_from': '2026-99-99'})
+        self.assertTrue(res_bad_date.context['date_error'])
 
     def test_tc10_atomic_transaction_and_persistence(self):
         """TC10 (AC08): Dữ liệu lưu bền vững và tự động rollback toàn bộ nếu ghi lịch sử gặp lỗi."""
@@ -370,6 +398,22 @@ class HelpdeskFullSpecificationTests(TestCase):
         )
         reloaded = Ticket.objects.get(pk=created.pk)
         self.assertEqual(reloaded.title, 'Kiểm tra bền vững dữ liệu')
+
+        # Giả lập lỗi ghi lịch sử trong ticket_detail -> rollback toàn bộ phân công và thông báo
+        self.client.force_login(self.ql1)
+        with patch(
+            'helpdesk.views.TicketHistory.objects.create',
+            side_effect=RuntimeError('Lỗi ghi lịch sử ticket_detail'),
+        ):
+            with self.assertRaises(RuntimeError):
+                self.client.post(
+                    reverse('ticket_detail', args=[created.pk]),
+                    {'assigned_to': self.ktv1.id, 'status': Ticket.Status.ASSIGNED},
+                )
+        created.refresh_from_db()
+        self.assertEqual(created.status, Ticket.Status.NEW)
+        self.assertIsNone(created.assigned_to)
+        self.assertEqual(Notification.objects.filter(ticket=created).count(), 0)
 
     def test_tc11_list_100_tickets_under_3_seconds(self):
         """TC11: Mở danh sách 100 yêu cầu phải hoàn thành trong thời gian tối đa 3 giây."""
